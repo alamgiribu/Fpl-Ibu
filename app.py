@@ -21,6 +21,8 @@ button[kind="primary"] { background-color: #00ff87 !important; color: #000 !impo
 div[data-testid="stRadio"] > div { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: 100%; }
 div[data-testid="stRadio"] label { background: #1a1a2e; border: 1px solid #333; border-radius: 10px; padding: 9px 4px; text-align: center; justify-content: center; font-weight: 700; font-size: 12px; cursor: pointer; margin: 0 !important; }
 div[data-testid="stRadio"] label[data-checked="true"], div[data-testid="stRadio"] div[aria-checked="true"] { background: #37003c !important; border-color: #00ff87 !important; color: #00ff87 !important; }
+.pitch-wrap { background: linear-gradient(180deg, #1b7a3d 0%, #23964c 50%, #1b7a3d 100%); border: 2px solid rgba(255,255,255,0.45); border-radius: 12px; padding: 8px 4px; }
+.bench-wrap { background: #1a1a2e; border: 1px solid #333; border-radius: 10px; padding: 6px 4px; margin-top: 8px; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -33,7 +35,7 @@ def load_live_fpl():
         fx = requests.get(fpl_base + "fixtures/", headers=headers, timeout=12).json()
         return pd.DataFrame(bs['elements']), pd.DataFrame(bs['teams']), pd.DataFrame(bs['events']), pd.DataFrame(fx), "Live FPL Server"
     except Exception:
-        base_url = "https://" + "githubusercontent.com"
+        base_url = "https://" + "raw" + "." + "githubusercontent" + "." + "com/vaastav/Fantasy-Premier-League/master/data/2026-27/"
         return pd.read_csv(base_url + "players_raw.csv"), pd.read_csv(base_url + "teams.csv"), pd.DataFrame(), pd.read_csv(base_url + "fixtures.csv"), "Backup Mirror"
 
 players, teams, events, fixtures, data_source = load_live_fpl()
@@ -83,7 +85,7 @@ if deadline_iso:
 
 nav_choice = st.radio("Navigation", ["⚽ Pitch & AI", "📋 All Players", "💰 Price Changes", "🗓️ Fixtures"], horizontal=True, label_visibility="collapsed")
 
-for k, v in [('loaded_team_id', ''), ('squad_ids', []), ('starter_ids', []), ('cap_id', None), ('vc_id', None), ('bank_bal', 0.0), ('manager_info', None), ('ai_suggestion', None), ('view_gw', next_gw), ('free_transfers', 0)]:
+for k, v in [('loaded_team_id', ''), ('squad_ids', []), ('starter_ids', []), ('cap_id', None), ('vc_id', None), ('bank_bal', 0.0), ('manager_info', None), ('ai_suggestion', None), ('view_gw', next_gw), ('free_transfers', 0), ('modal_pid', None), ('modal_mode', None)]:
     if k not in st.session_state:
         st.session_state[k] = v
 
@@ -196,12 +198,23 @@ def load_user_squad(clean_id):
         chips_used = {c['event']: c['name'] for c in hist_res.get('chips', [])}
         if len(past_gws) >= 2:
             prev_rank = past_gws[-2].get('overall_rank', overall_rank)
+
+        # Exact Official FPL Free Transfer Logic (No +1 gain during WC/FH week + GW16 5-FT top-up)
         ft = 1
         for g in past_gws:
-            if g['event'] == 1:
+            ev = g['event']
+            if ev == 1:
                 continue
-            ft = min(ft + 1, 5) if chips_used.get(g['event']) in ['wildcard', 'freehit'] else min(max(ft - g.get('event_transfers', 0), 0) + 1, 5)
+            if ev == 16:
+                ft = 5
+            chip = chips_used.get(ev)
+            if chip in ['wildcard', 'freehit']:
+                ft = ft
+            else:
+                tr_made = g.get('event_transfers', 0)
+                ft = min(max(ft - tr_made, 0) + 1, 5)
         calc_ft = ft
+
         live_res = requests.get(f"{fpl_base}event/{loaded_gw}/live/", headers=headers, timeout=8).json()
         live_pts_map = {el['id']: el['stats']['total_points'] for el in live_res['elements']}
         calc_live = sum(live_pts_map.get(p['element'], 0) * p['multiplier'] for p in raw_picks) - picks_res['entry_history'].get('event_transfers_cost', 0)
@@ -217,8 +230,95 @@ def load_user_squad(clean_id):
     st.session_state.cap_id = cap_list[0] if cap_list else st.session_state.starter_ids[0]
     st.session_state.vc_id = vc_list[0] if vc_list else st.session_state.starter_ids[1]
     st.session_state.bank_bal, st.session_state.loaded_team_id, st.session_state.free_transfers = bank, clean_id, calc_ft
-    st.session_state.ai_suggestion, st.session_state.view_gw = None, next_gw
+    st.session_state.ai_suggestion, st.session_state.view_gw, st.session_state.modal_pid, st.session_state.modal_mode = None, next_gw, None, None
     st.session_state.manager_info = {'name': manager_name, 'overall_pts': overall_pts, 'overall_rank': overall_rank, 'prev_rank': prev_rank, 'live_gw_pts': live_gw_pts, 'gw_rank': gw_rank, 'loaded_gw': loaded_gw, 'fh_note': fh_note}
+
+# --- NATIVE POPUP DIALOG WHEN ANY PLAYER ON PITCH IS CLICKED ---
+@st.dialog("⚽ Player Options")
+def show_player_popup(pid):
+    p_row = df[df['id'] == pid].iloc[0]
+    is_st = pid in st.session_state.starter_ids
+    st.markdown(f"### {p_row['web_name']} ({p_row['Pos']} • {p_row['Team']})")
+    st.caption(f"Price: £{p_row['Price']}m | GW{active_plan_gw}: {p_row['Plan_Fix']} | Projected: {p_row['xPts']} xPts")
+
+    b1, b2, b3, b4 = st.columns(4)
+    with b1:
+        if st.button("🔄 Sub", use_container_width=True):
+            st.session_state.modal_mode = "sub"
+    with b2:
+        if st.button("🔁 Transfer", use_container_width=True):
+            st.session_state.modal_mode = "tr"
+    with b3:
+        if st.button("©️ Cap", disabled=(not is_st), use_container_width=True):
+            if st.session_state.vc_id == pid:
+                st.session_state.vc_id = st.session_state.cap_id
+            st.session_state.cap_id = pid
+            st.session_state.modal_pid = None
+            st.session_state.modal_mode = None
+            st.rerun()
+    with b4:
+        if st.button("✌️ VC", disabled=(not is_st), use_container_width=True):
+            if st.session_state.cap_id == pid:
+                st.session_state.cap_id = st.session_state.vc_id
+            st.session_state.vc_id = pid
+            st.session_state.modal_pid = None
+            st.session_state.modal_mode = None
+            st.rerun()
+
+    st.divider()
+
+    # MODE 1: SUBSTITUTE WITH ANY VALID SQUAD PLAYER
+    if st.session_state.modal_mode == "sub":
+        st.write("**🔄 Select Squad Player to Swap With:**")
+        squad_df = df[df['id'].isin(st.session_state.squad_ids)].copy()
+        pool = squad_df[~squad_df['id'].isin(st.session_state.starter_ids)] if is_st else squad_df[squad_df['id'].isin(st.session_state.starter_ids)]
+        valid_cands = []
+        for _, cand in pool.iterrows():
+            cid = int(cand['id'])
+            new_st = [cid if x == pid else x for x in st.session_state.starter_ids] if is_st else [pid if x == cid else x for x in st.session_state.starter_ids]
+            pc = df[df['id'].isin(new_st)]['Pos'].value_counts().to_dict()
+            if pc.get('GKP', 0) == 1 and pc.get('DEF', 0) >= 3 and pc.get('MID', 0) >= 2 and pc.get('FWD', 0) >= 1:
+                valid_cands.append(cand)
+
+        if valid_cands:
+            for cand in valid_cands:
+                cid = int(cand['id'])
+                if st.button(f"🔄 Swap with {cand['web_name']} ({cand['Pos']} • {cand['Team']} • {cand['xPts']} pts)", key=f"sw_{cid}", use_container_width=True):
+                    st.session_state.starter_ids = [cid if x == pid else x for x in st.session_state.starter_ids] if is_st else [pid if x == cid else x for x in st.session_state.starter_ids]
+                    if st.session_state.cap_id == (pid if is_st else cid):
+                        st.session_state.cap_id = (cid if is_st else pid)
+                    if st.session_state.vc_id == (pid if is_st else cid):
+                        st.session_state.vc_id = (cid if is_st else pid)
+                    st.session_state.modal_pid = None
+                    st.session_state.modal_mode = None
+                    st.rerun()
+        else:
+            st.warning("Formation rule (min 3 DEF, 2 MID, 1 FWD) onujayi ei player-er jonno valid swap nei.")
+
+    # MODE 2: TRANSFER IN/OUT WITH ANY PLAYER
+    elif st.session_state.modal_mode == "tr":
+        max_bud = round(float(p_row['Price']) + st.session_state.bank_bal, 1)
+        st.write(f"**🔁 Transfer Out {p_row['web_name']} (Max Budget: £{max_bud}m):**")
+        rem_teams = df[df['id'].isin([x for x in st.session_state.squad_ids if x != pid])]['Team'].value_counts().to_dict()
+        ok_teams = [t for t in df['Team'].unique() if rem_teams.get(t, 0) < 3]
+        repl_df = df[(df['Pos'] == p_row['Pos']) & (~df['id'].isin(st.session_state.squad_ids)) & (df['Price'] <= max_bud) & (df['Team'].isin(ok_teams))].sort_values(by='xPts', ascending=False).copy()
+
+        if not repl_df.empty:
+            repl_df['Opt'] = repl_df['web_name'] + " (" + repl_df['Team'] + " • £" + repl_df['Price'].astype(str) + "m • " + repl_df['Plan_Fix'] + " • " + repl_df['xPts'].astype(str) + " pts)"
+            chosen = st.selectbox("Search & Select Replacement:", repl_df['Opt'].tolist())
+            if st.button("✅ Confirm Transfer", type="primary", use_container_width=True):
+                nr = repl_df[repl_df['Opt'] == chosen].iloc[0]
+                nid = int(nr['id'])
+                st.session_state.squad_ids = [nid if x == pid else x for x in st.session_state.squad_ids]
+                st.session_state.starter_ids = [nid if x == pid else x for x in st.session_state.starter_ids]
+                if st.session_state.cap_id == pid: st.session_state.cap_id = nid
+                if st.session_state.vc_id == pid: st.session_state.vc_id = nid
+                st.session_state.bank_bal = round(max_bud - float(nr['Price']), 1)
+                st.session_state.modal_pid = None
+                st.session_state.modal_mode = None
+                st.rerun()
+        else:
+            st.warning("Budget-er moddhe kono replacement player nei.")
 
 if nav_choice == "⚽ Pitch & AI":
     c1, c2, c3 = st.columns([2.2, 0.9, 1.1])
@@ -338,6 +438,7 @@ if nav_choice == "⚽ Pitch & AI":
             if st.button("Next GW ▶️", disabled=(active_plan_gw >= 38), use_container_width=True):
                 st.session_state.view_gw += 1; st.session_state.ai_suggestion = None; st.rerun()
 
+        # --- INTERACTIVE FULL-FIT PITCH (TAP PLAYER TO OPEN POPUP) ---
         squad_df = df[df['id'].isin(st.session_state.squad_ids)].copy()
         squad_df['Is_Starter'] = squad_df['id'].isin(st.session_state.starter_ids)
         starters, bench = squad_df[squad_df['Is_Starter']].copy(), squad_df[~squad_df['Is_Starter']].copy()
@@ -348,82 +449,46 @@ if nav_choice == "⚽ Pitch & AI":
         cap_xpts = starters.loc[starters['id'] == cap_id, 'xPts'].values[0] if cap_id in starters['id'].values else 0
         proj_pts = round(starters['xPts'].sum() + cap_xpts, 1)
 
-        def render_fdr_pitch_row(pos_df):
-            cards = ""
-            for _, p in pos_df.iterrows():
+        st.markdown(f"<div style='text-align:center;font-size:13px;margin:4px 0;'>👆 Tap Any Player on Pitch &nbsp;•&nbsp; Projected: <b>{proj_pts} xPts</b> &nbsp;•&nbsp; Bank: <b>£{st.session_state.bank_bal:.1f}m</b></div>", unsafe_allow_html=True)
+
+        def render_interactive_row(pos_df, prefix):
+            if pos_df.empty:
+                return
+            cols = st.columns(len(pos_df))
+            for idx, (_, p) in enumerate(pos_df.iterrows()):
                 pid = int(p['id'])
-                badge = "<span style='background:#00ff87;color:#000;padding:1px 4px;border-radius:3px;font-weight:900;font-size:9px;margin-left:2px;'>C</span>" if pid == cap_id else ("<span style='background:#ffe659;color:#000;padding:1px 4px;border-radius:3px;font-weight:900;font-size:9px;margin-left:2px;'>VC</span>" if pid == vc_id else "")
+                badge = " (C)" if pid == cap_id else (" (VC)" if pid == vc_id else "")
                 fdr_v = int(p['Plan_FDR'])
-                f_css = "background:#00ff87;color:#000;" if fdr_v <= 2 else ("background:#ffe659;color:#000;" if fdr_v == 3 else "background:#ff2882;color:#fff;")
-                cards += f"<div style='flex:1 1 0;max-width:19.2%;min-width:56px;background:rgba(255,255,255,0.97);color:#111;border-radius:7px;text-align:center;box-shadow:0 2px 5px rgba(0,0,0,0.4);overflow:hidden;margin:2px;'><div style='background:#37003c;color:#fff;font-size:9px;font-weight:700;padding:2px 1px;white-space:nowrap;'>{p['Team']} £{p['Price']}</div><div style='font-size:11px;font-weight:800;padding:3px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'>{p['web_name']}{badge}</div><div style='{f_css}font-size:9px;font-weight:800;padding:2px;'>{p['Plan_Fix']}</div><div style='background:#1a1a2e;color:#00ff87;font-size:10px;font-weight:900;padding:2px;'>{p['xPts']} xPts</div></div>"
-            return f"<div style='display:flex;justify-content:center;align-items:stretch;width:100%;margin:5px 0;'>{cards}</div>"
+                f_dot = "🟢" if fdr_v <= 2 else ("🟡" if fdr_v == 3 else "🔴")
+                f_bg = "#00ff87" if fdr_v <= 2 else ("#ffe659" if fdr_v == 3 else "#ff2882")
+                f_fg = "#000000" if fdr_v <= 3 else "#ffffff"
+                with cols[idx]:
+                    st.markdown(f"""
+                    <div style="background:rgba(255,255,255,0.97);color:#111;border-radius:7px;text-align:center;overflow:hidden;box-shadow:0 2px 5px rgba(0,0,0,0.4);margin-bottom:2px;">
+                        <div style="background:#37003c;color:#fff;font-size:9px;font-weight:700;padding:2px;">{p['Team']} £{p['Price']}</div>
+                        <div style="font-size:11px;font-weight:900;padding:3px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{p['web_name']}{badge}</div>
+                        <div style="background:{f_bg};color:{f_fg};font-size:9px;font-weight:800;padding:2px;">{p['Plan_Fix']}</div>
+                        <div style="background:#1a1a2e;color:#00ff87;font-size:10px;font-weight:900;padding:2px;">{p['xPts']} pts</div>
+                    </div>""", unsafe_allow_html=True)
+                    if st.button(f"{f_dot} {p['web_name']}", key=f"{prefix}_{pid}", use_container_width=True):
+                        st.session_state.modal_pid = pid
+                        st.session_state.modal_mode = None
+                        show_player_popup(pid)
 
-        st.markdown(f"<div style='text-align:center;font-size:13px;margin:4px 0;'>🟢 Easy | 🟡 Med | 🔴 Hard &nbsp;•&nbsp; Projected: <b>{proj_pts} xPts</b> &nbsp;•&nbsp; Bank: <b>£{st.session_state.bank_bal:.1f}m</b></div>", unsafe_allow_html=True)
-        components.html(f"""<div style="font-family:sans-serif;width:100%;"><div style="background:linear-gradient(180deg,#1b7a3d 0%,#23964c 50%,#1b7a3d 100%);border:2px solid rgba(255,255,255,0.45);border-radius:12px;padding:8px 3px;">{render_fdr_pitch_row(starters[starters['Pos']=='GKP'])}{render_fdr_pitch_row(starters[starters['Pos']=='DEF'])}{render_fdr_pitch_row(starters[starters['Pos']=='MID'])}{render_fdr_pitch_row(starters[starters['Pos']=='FWD'])}</div><div style="background:#1a1a2e;border-radius:10px;padding:6px 3px;margin-top:8px;border:1px solid #333;"><div style="color:#a0a0b8;font-size:10px;font-weight:800;text-align:center;margin-bottom:3px;">SUBSTITUTES (BENCH)</div>{render_fdr_pitch_row(bench)}</div></div>""", height=445)
+        st.markdown("<div class='pitch-wrap'>", unsafe_allow_html=True)
+        render_interactive_row(starters[starters['Pos'] == 'GKP'], "gkp")
+        render_interactive_row(starters[starters['Pos'] == 'DEF'], "def")
+        render_interactive_row(starters[starters['Pos'] == 'MID'], "mid")
+        render_interactive_row(starters[starters['Pos'] == 'FWD'], "fwd")
+        st.markdown("</div>", unsafe_allow_html=True)
 
-        st.markdown("#### 👆 Select Player to Substitute, Captain, Vice-Cap or Transfer")
-        squad_ordered = pd.concat([starters, bench])
-        squad_ordered['Sel_Label'] = np.where(squad_ordered['Is_Starter'], "⭐ ", "🪑 ") + squad_ordered['web_name'] + " (" + squad_ordered['Pos'] + " - " + squad_ordered['Team'] + " • £" + squad_ordered['Price'].astype(str) + "m)"
-        sel_label = st.selectbox("Choose Player:", squad_ordered['Sel_Label'].tolist(), label_visibility="collapsed")
-        sel_p = squad_ordered[squad_ordered['Sel_Label'] == sel_label].iloc[0]
-        sel_id, is_st = int(sel_p['id']), bool(sel_p['Is_Starter'])
+        st.markdown("<div class='bench-wrap'><div style='color:#a0a0b8;font-size:10px;font-weight:800;text-align:center;margin-bottom:4px;'>SUBSTITUTES (BENCH)</div>", unsafe_allow_html=True)
+        render_interactive_row(bench, "bn")
+        st.markdown("</div>", unsafe_allow_html=True)
 
-        act1, act2, act3 = st.columns(3)
-        with act1:
-            if st.button("©️ Make Captain", disabled=(not is_st), use_container_width=True):
-                if st.session_state.vc_id == sel_id:
-                    st.session_state.vc_id = st.session_state.cap_id
-                st.session_state.cap_id = sel_id; st.rerun()
-        with act2:
-            if st.button("✌️ Make Vice-Cap", disabled=(not is_st), use_container_width=True):
-                if st.session_state.cap_id == sel_id:
-                    st.session_state.cap_id = st.session_state.vc_id
-                st.session_state.vc_id = sel_id; st.rerun()
-        with act3:
-            st.markdown(f"<div style='text-align:center;padding:6px;background:#1a1a2e;border-radius:8px;font-size:12px;font-weight:700;color:#00ff87;'>{sel_p['Plan_Fix']} • {sel_p['xPts']} xPts</div>", unsafe_allow_html=True)
-
-        sub_col, tr_col = st.columns(2)
-        with sub_col:
-            valid_subs = []
-            for _, cand in (bench if is_st else starters).iterrows():
-                cid = int(cand['id'])
-                new_st = [cid if x == sel_id else x for x in st.session_state.starter_ids] if is_st else [sel_id if x == cid else x for x in st.session_state.starter_ids]
-                pc = df[df['id'].isin(new_st)]['Pos'].value_counts().to_dict()
-                if pc.get('GKP', 0) == 1 and pc.get('DEF', 0) >= 3 and pc.get('MID', 0) >= 2 and pc.get('FWD', 0) >= 1:
-                    valid_subs.append((cid, f"{cand['web_name']} ({cand['Pos']} - {cand['Team']})"))
-            if valid_subs:
-                sub_dict = {lbl: cid for cid, lbl in valid_subs}
-                chosen_sub = st.selectbox("🔄 Swap With:", list(sub_dict.keys()))
-                if st.button("🔄 Confirm Substitute", use_container_width=True):
-                    tid = sub_dict[chosen_sub]
-                    st.session_state.starter_ids = [tid if x == sel_id else x for x in st.session_state.starter_ids] if is_st else [sel_id if x == tid else x for x in st.session_state.starter_ids]
-                    if st.session_state.cap_id == (sel_id if is_st else tid):
-                        st.session_state.cap_id = (tid if is_st else sel_id)
-                    if st.session_state.vc_id == (sel_id if is_st else tid):
-                        st.session_state.vc_id = (tid if is_st else sel_id)
-                    st.rerun()
-            else:
-                st.info("Kono valid formation swap nei.")
-
-        with tr_col:
-            max_bud = round(float(sel_p['Price']) + st.session_state.bank_bal, 1)
-            rem_teams = df[df['id'].isin([x for x in st.session_state.squad_ids if x != sel_id])]['Team'].value_counts().to_dict()
-            ok_teams = [t for t in df['Team'].unique() if rem_teams.get(t, 0) < 3]
-            repl_df = df[(df['Pos'] == sel_p['Pos']) & (~df['id'].isin(st.session_state.squad_ids)) & (df['Price'] <= max_bud) & (df['Team'].isin(ok_teams))].sort_values(by='xPts', ascending=False).copy()
-            if not repl_df.empty:
-                repl_df['R_Label'] = repl_df['web_name'] + " (" + repl_df['Team'] + " £" + repl_df['Price'].astype(str) + "m • " + repl_df['xPts'].astype(str) + " pts)"
-                chosen_tr = st.selectbox(f"🔁 Transfer In (Max £{max_bud}m):", repl_df['R_Label'].tolist())
-                if st.button("✅ Confirm Transfer", use_container_width=True, type="primary"):
-                    new_row = repl_df[repl_df['R_Label'] == chosen_tr].iloc[0]
-                    new_id = int(new_row['id'])
-                    st.session_state.squad_ids = [new_id if x == sel_id else x for x in st.session_state.squad_ids]
-                    st.session_state.starter_ids = [new_id if x == sel_id else x for x in st.session_state.starter_ids]
-                    if st.session_state.cap_id == sel_id: st.session_state.cap_id = new_id
-                    if st.session_state.vc_id == sel_id: st.session_state.vc_id = new_id
-                    st.session_state.bank_bal = round(max_bud - float(new_row['Price']), 1)
-                    st.rerun()
-            else:
-                st.warning("Budget-er moddhe replacement nei.")
+        # Keep modal open when Sub or Transfer button inside modal is clicked
+        if st.session_state.modal_pid is not None and st.session_state.modal_mode is not None:
+            show_player_popup(st.session_state.modal_pid)
     else:
         st.info("💡 Uporer ghore tomar **FPL Team ID** bosiye sobuj **Enter** button chapo!")
 
