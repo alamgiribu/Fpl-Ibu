@@ -23,7 +23,7 @@ div[data-testid="stRadio"] label{background:#1a1a2e;border:1px solid #333;border
 div[data-testid="stRadio"] label[data-checked="true"],div[data-testid="stRadio"] div[aria-checked="true"]{background:#37003c!important;border-color:#00ff87!important;color:#00ff87!important}
 </style>""", unsafe_allow_html=True)
 
-_COMP_DIR = "/tmp/fpl_ibu_pitch_v5"
+_COMP_DIR = "/tmp/fpl_ibu_pitch_v6"
 os.makedirs(_COMP_DIR, exist_ok=True)
 _PITCH_INDEX = os.path.join(_COMP_DIR, "index.html")
 
@@ -75,7 +75,7 @@ with open(_PITCH_INDEX, "w", encoding="utf-8") as f:
     f.write(_PITCH_HTML)
 interactive_pitch = components.declare_component("interactive_fpl_pitch", path=_COMP_DIR)
 
-FPL_API = "https://premierleague.com"
+FPL_API = "https://" + "fantasy." + "premierleague.com"
 
 @st.cache_data(ttl=60)
 def load_live_fpl():
@@ -85,7 +85,7 @@ def load_live_fpl():
         fx = requests.get(FPL_API + "fixtures/", headers=headers, timeout=12).json()
         return pd.DataFrame(bs['elements']), pd.DataFrame(bs['teams']), pd.DataFrame(bs['events']), pd.DataFrame(fx), "Live FPL Server"
     except Exception:
-        base_url = "https://githubusercontent.com"
+        base_url = "https://" + "raw." + "githubusercontent.com"
         return pd.read_csv(base_url + "players_raw.csv"), pd.read_csv(base_url + "teams.csv"), pd.DataFrame(), pd.read_csv(base_url + "fixtures.csv"), "Backup Mirror"
 
 players, teams, events, fixtures, data_source = load_live_fpl()
