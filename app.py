@@ -5,11 +5,16 @@ from scipy.optimize import milp, LinearConstraint, Bounds
 st.set_page_config(page_title="FPL-Ibu", page_icon="⚽", layout="wide")
 
 st.markdown("""<style>
-.block-container{padding-top:.7rem;padding-bottom:1.5rem;max-width:1100px}
-.brand-bar{display:flex;justify-content:space-between;align-items:center;background:linear-gradient(135deg,#37003c,#4b0052);padding:11px 16px;border-radius:12px;margin-bottom:8px;border-bottom:3px solid #00ff87}
-.brand-title{font-size:23px;font-weight:900;color:#fff;margin:0}
-.brand-title span{color:#00ff87}
-button[kind="primary"]{background-color:#00ff87!important;color:#000!important;font-weight:900!important;border:none!important}
+#MainMenu, footer, header, [data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"], .viewerBadge_container__1QSob, .styles_viewerBadge__1yB5_, div[class*="viewerBadge"], a[href*="streamlit.io"] {
+    display: none !important;
+    visibility: hidden !important;
+    opacity: 0 !important;
+}
+.block-container{padding-top:.8rem!important;padding-bottom:1.5rem;max-width:1100px}
+.brand-bar{display:flex;justify-content:space-between;align-items:center;background:linear-gradient(135deg,#37003c,#5a0063);padding:12px 16px;border-radius:12px;margin-bottom:8px;border-bottom:3px solid #00ff87;box-shadow:0 4px 12px rgba(0,0,0,.25)}
+.brand-title{font-size:24px;font-weight:900;color:#ffffff!important;margin:0;letter-spacing:.3px}
+.brand-title span{color:#00ff87!important}
+button[kind="primary"]{background-color:#00ff87!important;color:#000000!important;font-weight:900!important;border:none!important}
 .ft-box{background:#1a1a2e;border:1px solid #333;border-radius:8px;padding:7px 8px;text-align:center;color:#00ff87;font-weight:900;font-size:14px}
 .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:8px 0}
 .kpi-card{background:#1a1a2e;border-left:4px solid #00ff87;padding:9px 11px;border-radius:10px;color:#fff}
@@ -19,10 +24,13 @@ button[kind="primary"]{background-color:#00ff87!important;color:#000!important;f
 .ai-box{background:#16213e;border:1.5px solid #00ff87;padding:12px 14px;border-radius:10px;margin:8px 0;color:#fff;font-size:14px}
 .gw-banner{background:#1a1a2e;border:1px solid #37003c;border-radius:10px;padding:7px 10px;text-align:center;font-weight:900;font-size:16px;color:#00ff87}
 .match-card{background:#1a1a2e;border:1px solid #333;border-radius:10px;padding:10px 12px;margin-bottom:8px;color:#fff}
-div[data-testid="stRadio"]>div{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;width:100%}
-div[data-testid="stRadio"] label{background:#1a1a2e;border:1px solid #333;border-radius:10px;padding:8px 4px;text-align:center;justify-content:center;font-weight:700;font-size:12px;cursor:pointer;margin:0!important}
-div[data-testid="stRadio"] label[data-checked="true"],div[data-testid="stRadio"] div[aria-checked="true"]{background:#37003c!important;border-color:#00ff87!important;color:#00ff87!important}
+div[data-testid="stRadio"]>div{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;width:100%}
+div[data-testid="stRadio"] label{background:#1e1e36!important;border:1.5px solid #3d3d5c!important;border-radius:10px!important;padding:9px 5px!important;text-align:center!important;justify-content:center!important;cursor:pointer!important;margin:0!important;transition:all .15s ease}
+div[data-testid="stRadio"] label p, div[data-testid="stRadio"] label span, div[data-testid="stRadio"] label div{color:#ffffff!important;font-weight:800!important;font-size:12px!important}
+div[data-testid="stRadio"] label:has(input:checked), div[data-testid="stRadio"] label[data-checked="true"], div[data-testid="stRadio"] div[aria-checked="true"]{background:linear-gradient(135deg,#37003c,#63006c)!important;border:2px solid #00ff87!important;box-shadow:0 0 10px rgba(0,255,135,.35)!important}
+div[data-testid="stRadio"] label:has(input:checked) p, div[data-testid="stRadio"] label:has(input:checked) span{color:#00ff87!important}
 </style>""", unsafe_allow_html=True)
+
 
 FPL_API = "https://" + "fantasy." + "premierleague." + "com" + "/api/"
 GH_MIRROR = "https://" + "raw." + "githubusercontent." + "com" + "/vaastav/Fantasy-Premier-League/master/data/2026-27/"
