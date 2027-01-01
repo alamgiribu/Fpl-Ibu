@@ -10,7 +10,7 @@ st.markdown("""<style>
 .brand-title{font-size:23px;font-weight:900;color:#fff;margin:0}
 .brand-title span{color:#00ff87}
 button[kind="primary"]{background-color:#00ff87!important;color:#000!important;font-weight:900!important;border:none!important}
-.ft-box{background:#1a1a2e;border:1px solid #333;border-radius:8px;padding:7px 10px;text-align:center;color:#00ff87;font-weight:900;font-size:15px}
+.ft-box{background:#1a1a2e;border:1px solid #333;border-radius:8px;padding:7px 8px;text-align:center;color:#00ff87;font-weight:900;font-size:14px}
 .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:8px 0}
 .kpi-card{background:#1a1a2e;border-left:4px solid #00ff87;padding:9px 11px;border-radius:10px;color:#fff}
 .kpi-label{font-size:10px;color:#a0a0b8;text-transform:uppercase}
@@ -18,12 +18,13 @@ button[kind="primary"]{background-color:#00ff87!important;color:#000!important;f
 .kpi-sub{font-size:11px;font-weight:700;margin-top:2px}
 .ai-box{background:#16213e;border:1.5px solid #00ff87;padding:12px 14px;border-radius:10px;margin:8px 0;color:#fff;font-size:14px}
 .gw-banner{background:#1a1a2e;border:1px solid #37003c;border-radius:10px;padding:7px 10px;text-align:center;font-weight:900;font-size:16px;color:#00ff87}
-div[data-testid="stRadio"]>div{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;width:100%}
-div[data-testid="stRadio"] label{background:#1a1a2e;border:1px solid #333;border-radius:10px;padding:9px 4px;text-align:center;justify-content:center;font-weight:700;font-size:12px;cursor:pointer;margin:0!important}
+.match-card{background:#1a1a2e;border:1px solid #333;border-radius:10px;padding:10px 12px;margin-bottom:8px;color:#fff}
+div[data-testid="stRadio"]>div{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;width:100%}
+div[data-testid="stRadio"] label{background:#1a1a2e;border:1px solid #333;border-radius:10px;padding:8px 4px;text-align:center;justify-content:center;font-weight:700;font-size:12px;cursor:pointer;margin:0!important}
 div[data-testid="stRadio"] label[data-checked="true"],div[data-testid="stRadio"] div[aria-checked="true"]{background:#37003c!important;border-color:#00ff87!important;color:#00ff87!important}
 </style>""", unsafe_allow_html=True)
 
-_COMP_DIR = "/tmp/fpl_ibu_pitch_v7"
+_COMP_DIR = "/tmp/fpl_ibu_pitch_v17"
 os.makedirs(_COMP_DIR, exist_ok=True)
 _PITCH_INDEX = os.path.join(_COMP_DIR, "index.html")
 
@@ -60,12 +61,30 @@ body{margin:0;padding:0;font-family:sans-serif;background:transparent}
 <script>
 let PM={},curId=null;
 function sendToStreamlit(t,d){window.parent.postMessage(Object.assign({isStreamlitMessage:true,type:t},d),"*");}
-function renderCard(p){const b=p.is_cap?'<span class="badge-c">C</span>':(p.is_vc?'<span class="badge-vc">VC</span>':''),bg=p.fdr<=2?'#00ff87':(p.fdr===3?'#ffe659':'#ff2882'),fg=p.fdr<=3?'#000':'#fff';return `<div class="card" onclick="openM(${p.id})"><div class="c-top">${p.team} £${p.price}</div><div class="c-name">${p.name}${b}</div><div class="c-fix" style="background:${bg};color:${fg};">${p.fix}</div><div class="c-pts">${p.xpts} xPts</div></div>`;}
-function renderPitch(pl){PM=pl.meta;const r=pl.rows;document.getElementById("root").innerHTML=`<div class="pitch"><div class="row">${r.GKP.map(renderCard).join("")}</div><div class="row">${r.DEF.map(renderCard).join("")}</div><div class="row">${r.MID.map(renderCard).join("")}</div><div class="row">${r.FWD.map(renderCard).join("")}</div></div><div class="bench"><div style="color:#a0a0b8;font-size:10px;font-weight:800;text-align:center;margin-bottom:3px;">SUBSTITUTES (BENCH)</div><div class="row">${r.BENCH.map(renderCard).join("")}</div></div>`;sendToStreamlit("streamlit:setFrameHeight",{height:455});}
+function renderCard(p){
+  const b=p.is_cap?'<span class="badge-c">C</span>':(p.is_vc?'<span class="badge-vc">VC</span>':'');
+  const bg=p.fdr<=2?'#00ff87':(p.fdr===3?'#ffe659':'#ff2882');
+  const fg=p.fdr<=3?'#000':'#fff';
+  return '<div class="card" onclick="openM('+p.id+')"><div class="c-top">'+p.team+' £'+p.price+'</div><div class="c-name">'+p.name+b+'</div><div class="c-fix" style="background:'+bg+';color:'+fg+';">'+p.fix+'</div><div class="c-pts">'+p.xpts+' xPts</div></div>';
+}
+function renderPitch(pl){
+  PM=pl.meta;const r=pl.rows;
+  document.getElementById("root").innerHTML='<div class="pitch"><div class="row">'+r.GKP.map(renderCard).join("")+'</div><div class="row">'+r.DEF.map(renderCard).join("")+'</div><div class="row">'+r.MID.map(renderCard).join("")+'</div><div class="row">'+r.FWD.map(renderCard).join("")+'</div></div><div class="bench"><div style="color:#a0a0b8;font-size:10px;font-weight:800;text-align:center;margin-bottom:3px;">SUBSTITUTES (BENCH ORDER)</div><div class="row">'+r.BENCH.map(renderCard).join("")+'</div></div>';
+  sendToStreamlit("streamlit:setFrameHeight",{height:455});
+}
 function openM(id){curId=id;const p=PM[id];document.getElementById("mName").innerText=p.name;document.getElementById("mInfo").innerText=p.info;document.getElementById("listBox").style.display="none";document.getElementById("bCap").style.display=p.is_starter?"block":"none";document.getElementById("bVc").style.display=p.is_starter?"block":"none";document.getElementById("pModal").style.display="flex";}
 function closeM(){document.getElementById("pModal").style.display="none";}
-function showBox(m){const box=document.getElementById("optList"),sr=document.getElementById("trSearch");document.getElementById("listBox").style.display="block";if(m==="sub"){sr.style.display="none";box.innerHTML=PM[curId].subs.map(s=>`<button class="opt-btn" onclick="sendAct('sub',${s.id})">🔄 ${s.name}</button>`).join("")||"<div style='font-size:12px;color:#aaa;'>No valid formation swap</div>";}else{sr.style.display="block";sr.value="";filterTr();}}
-function filterTr(){const q=document.getElementById("trSearch").value.toLowerCase(),trs=PM[curId].transfers.filter(t=>t.name.toLowerCase().includes(q)).slice(0,40);document.getElementById("optList").innerHTML=trs.map(t=>`<button class="opt-btn" onclick="sendAct('tr',${t.id})">✅ ${t.name}</button>`).join("")||"<div style='font-size:12px;color:#aaa;'>No player found</div>";}
+function showBox(m){
+  const box=document.getElementById("optList"),sr=document.getElementById("trSearch");
+  document.getElementById("listBox").style.display="block";
+  if(m==="sub"){sr.style.display="none";box.innerHTML=PM[curId].subs.map(s=>'<button class="opt-btn" onclick="sendAct(\'sub\','+s.id+')">🔄 '+s.name+'</button>').join("")||"<div style='font-size:12px;color:#aaa;'>No valid swap</div>";}
+  else{sr.style.display="block";sr.value="";filterTr();}
+}
+function filterTr(){
+  const q=document.getElementById("trSearch").value.toLowerCase();
+  const trs=PM[curId].transfers.filter(t=>t.name.toLowerCase().includes(q)).slice(0,40);
+  document.getElementById("optList").innerHTML=trs.map(t=>'<button class="opt-btn" onclick="sendAct(\'tr\','+t.id+')">✅ '+t.name+'</button>').join("")||"<div style='font-size:12px;color:#aaa;'>No player found</div>";
+}
 function sendAct(a,tid){closeM();sendToStreamlit("streamlit:setComponentValue",{value:a+":"+curId+":"+tid+":"+Date.now()});}
 window.addEventListener("message",function(e){if(e.data.type==="streamlit:render")renderPitch(e.data.args.payload);});
 sendToStreamlit("streamlit:componentReady",{apiVersion:1});
@@ -78,7 +97,7 @@ interactive_pitch = components.declare_component("interactive_fpl_pitch", path=_
 FPL_API = "https://" + "fantasy." + "premierleague." + "com" + "/api/"
 GH_MIRROR = "https://" + "raw." + "githubusercontent." + "com" + "/vaastav/Fantasy-Premier-League/master/data/2026-27/"
 
-@st.cache_data(ttl=60)
+@st.cache_data(ttl=45)
 def load_live_fpl():
     headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json", "Cache-Control": "no-cache"}
     try:
@@ -90,38 +109,41 @@ def load_live_fpl():
 
 players, teams, events, fixtures, data_source = load_live_fpl()
 
-next_gw, curr_gw, deadline_iso, avg_gw_score = 19, 18, "", 50
+next_gw, curr_gw, deadline_iso, avg_gw_score, is_gw_live = 19, 18, "", 50, False
 if not events.empty and 'is_next' in events.columns:
     next_ev, curr_ev = events[events['is_next'] == True], events[events['is_current'] == True]
     if not next_ev.empty: next_gw, deadline_iso = int(next_ev.iloc[0]['id']), str(next_ev.iloc[0]['deadline_time'])
-    if not curr_ev.empty: curr_gw, avg_gw_score = int(curr_ev.iloc[0]['id']), int(curr_ev.iloc[0].get('average_entry_score', 50) or 50)
+    if not curr_ev.empty:
+        curr_gw, avg_gw_score = int(curr_ev.iloc[0]['id']), int(curr_ev.iloc[0].get('average_entry_score', 50) or 50)
+        is_gw_live = not bool(curr_ev.iloc[0].get('finished', True))
     else: curr_gw = max(next_gw - 1, 1)
 else:
     up_tmp = fixtures[fixtures['finished'] == False]
     if not up_tmp.empty: next_gw = int(up_tmp['event'].min()); curr_gw = max(next_gw - 1, 1)
 
 h1, h2 = st.columns([4, 1])
-with h1: st.markdown(f'<div class="brand-bar"><div class="brand-title">⚽ FPL-<span>Ibu</span></div><div style="font-size:12px;color:#00ff87;font-weight:700;">🟢 {data_source}</div></div>', unsafe_allow_html=True)
+with h1:
+    live_tag = f"🔴 GW {curr_gw} LIVE" if is_gw_live else f"🟢 {data_source}"
+    st.markdown(f'<div class="brand-bar"><div class="brand-title">⚽ FPL-<span>Ibu</span></div><div style="font-size:12px;color:#00ff87;font-weight:700;">{live_tag}</div></div>', unsafe_allow_html=True)
 with h2:
     if st.button("🔄 Sync Live", use_container_width=True): st.cache_data.clear(); st.rerun()
 
 if deadline_iso:
     components.html(f"""<div style="background:#1a1a2e;border:1px solid #37003c;padding:9px 14px;border-radius:10px;font-family:sans-serif;display:flex;justify-content:space-between;align-items:center;"><div style="font-size:12px;color:#00ff87;font-weight:800;">⏰ GW {next_gw} DEADLINE</div><div id="fpl-timer" style="font-size:16px;font-weight:900;color:#fff;">Loading...</div></div><script>const target=new Date("{deadline_iso}").getTime();function updateTimer(){{const diff=target-new Date().getTime();if(diff<=0){{document.getElementById("fpl-timer").innerHTML="🔒 DEADLINE PASSED";return;}}const d=Math.floor(diff/86400000),h=Math.floor((diff%86400000)/3600000),m=Math.floor((diff%3600000)/60000),s=Math.floor((diff%60000)/1000);document.getElementById("fpl-timer").innerHTML=(d>0?d+"d ":"")+String(h).padStart(2,'0')+"h : "+String(m).padStart(2,'0')+"m : "+String(s).padStart(2,'0')+"s";}}updateTimer();setInterval(updateTimer,1000);</script>""", height=48)
 
-nav_choice = st.radio("Navigation", ["⚽ Pitch & AI", "📋 All Players", "💰 Price Changes", "🗓️ Fixtures"], horizontal=True, label_visibility="collapsed")
+nav_choice = st.radio("Navigation", ["⚽ Pitch & AI", "🔴 Live Score", "🏆 Leagues", "📋 All Players", "💰 Price Changes", "🗓️ Fixtures"], horizontal=True, label_visibility="collapsed")
 
-for k, v in [('loaded_team_id', ''), ('squad_ids', []), ('starter_ids', []), ('cap_id', None), ('vc_id', None), ('bank_bal', 0.0), ('manager_info', None), ('ai_suggestion', None), ('view_gw', next_gw), ('free_transfers', 0), ('last_pitch_msg', '')]:
+for k, v in [('loaded_team_id', ''), ('squad_ids', []), ('starter_ids', []), ('bench_ids', []), ('cap_id', None), ('vc_id', None), ('bank_bal', 0.0), ('manager_info', None), ('ai_suggestion', None), ('view_gw', next_gw), ('free_transfers', 0), ('orig_ft', 0), ('transfer_hit', 0), ('last_pitch_msg', ''), ('user_leagues', [])]:
     if k not in st.session_state: st.session_state[k] = v
 
 if st.session_state.view_gw < next_gw: st.session_state.view_gw = next_gw
 active_plan_gw = st.session_state.view_gw
-
 team_map = dict(zip(teams['id'], teams['short_name']))
 pos_map = {1: 'GKP', 2: 'DEF', 3: 'MID', 4: 'FWD'}
 df = players.copy()
 df['Team'], df['Pos'], df['Price'], df['Full_Name'] = df['team'].map(team_map), df['element_type'].map(pos_map), (df['now_cost'] / 10.0).round(1), df['first_name'] + " " + df['second_name']
 
-for col in ['minutes', 'total_points', 'form', 'points_per_game', 'expected_goals', 'expected_assists', 'expected_goals_conceded', 'clearances_blocks_interceptions', 'tackles', 'recoveries', 'transfers_in_event', 'transfers_out_event']:
+for col in ['minutes', 'total_points', 'event_points', 'form', 'points_per_game', 'expected_goals', 'expected_assists', 'expected_goals_conceded', 'clearances_blocks_interceptions', 'tackles', 'recoveries', 'transfers_in_event', 'transfers_out_event']:
     df[col] = pd.to_numeric(df[col], errors='coerce').fillna(0) if col in df.columns else 0
 df['Own_%'], df['Form'], df['PPG'] = pd.to_numeric(df['selected_by_percent'], errors='coerce').fillna(0.0).round(1), df['form'].round(1), df['points_per_game'].round(1)
 
@@ -140,6 +162,7 @@ df['xDefCon'] = np.where(df['Pos'] == 'DEF', np.minimum(df['DefCon_90'] / 10.0, 
 
 df['Net_Trans'] = (df['transfers_in_event'] - df['transfers_out_event']).astype(int)
 df['Price_Delta'] = ((df['Net_Trans'] / (np.maximum(df['Own_%'], 0.1) * 100000)) * 100).round(1)
+df['Prob_%'] = np.clip(np.abs(df['Price_Delta']), 1.0, 99.0).round(0).astype(int)
 df['Price_Trend'] = np.where(df['Price_Delta'] >= 80, "🔥 High Rise", np.where(df['Price_Delta'] >= 40, "📈 Rising", np.where(df['Price_Delta'] <= -80, "❄️ High Fall", np.where(df['Price_Delta'] <= -40, "📉 Falling", "➖ Stable"))))
 
 teams['att_str'] = (teams['strength_attack_home'] + teams['strength_attack_away']) / 2.0
@@ -174,12 +197,18 @@ raw_xpts = (1.85 * df['Match_Cnt'] + smooth_xg90 * goal_pts * df['Att_Mult'] + s
 form_anchor = (df['PPG'] * 0.6 + df['Form'] * 0.4) * df['xMins_Prob'] * df['Match_Cnt']
 df['xPts'] = np.where(df['Match_Cnt'] == 0, 0.0, (0.75 * raw_xpts + 0.25 * form_anchor)).round(2)
 
+def apply_transfer_cost(num_transfers):
+    for _ in range(num_transfers):
+        if st.session_state.free_transfers > 0: st.session_state.free_transfers -= 1
+        else: st.session_state.transfer_hit += 4
+
 def load_user_squad(clean_id):
     headers = {"User-Agent": "Mozilla/5.0"}
     entry_res = requests.get(f"{FPL_API}entry/{int(clean_id)}/", headers=headers, timeout=8).json()
     manager_name = f"{entry_res.get('name', 'Squad')} ({entry_res.get('player_first_name', '')} {entry_res.get('player_last_name', '')})"
     overall_pts, overall_rank = entry_res.get('summary_overall_points', 0), entry_res.get('summary_overall_rank', 0)
     gw_pts_summary, gw_rank = entry_res.get('summary_event_points', 0), entry_res.get('summary_event_rank', 0)
+    classic_leagues = entry_res.get('leagues', {}).get('classic', [])
 
     loaded_gw, picks_res = curr_gw, None
     for try_gw in [next_gw, curr_gw]:
@@ -209,32 +238,41 @@ def load_user_squad(clean_id):
             if ev == 16: ft = 5
             if chips_used.get(ev) not in ['wildcard', 'freehit']:
                 ft = min(max(ft - g.get('event_transfers', 0), 0) + 1, 5)
+        if entry_res.get('current_event', curr_gw) == next_gw and picks_res.get('active_chip') not in ['wildcard', 'freehit']:
+            ft = max(ft - picks_res['entry_history'].get('event_transfers', 0), 0)
         calc_ft = ft
 
         live_res = requests.get(f"{FPL_API}event/{loaded_gw}/live/", headers=headers, timeout=8).json()
         live_pts_map = {el['id']: el['stats']['total_points'] for el in live_res['elements']}
         calc_live = sum(live_pts_map.get(p['element'], 0) * p['multiplier'] for p in raw_picks) - picks_res['entry_history'].get('event_transfers_cost', 0)
-        if calc_live > 0 or loaded_gw == next_gw: live_gw_pts = calc_live
+        if calc_live > 0 or is_gw_live:
+            live_gw_pts = calc_live
+            if is_gw_live and overall_rank > 0:
+                overall_rank = max(1, int(overall_rank * (1 - (live_gw_pts - avg_gw_score) * 0.008)))
     except Exception: pass
 
-    st.session_state.squad_ids = [p['element'] for p in active_picks]
-    st.session_state.starter_ids = [p['element'] for p in active_picks if p['position'] <= 11]
-    cap_list, vc_list = [p['element'] for p in active_picks if p.get('is_captain')], [p['element'] for p in active_picks if p.get('is_vice_captain')]
+    sorted_picks = sorted(active_picks, key=lambda x: x['position'])
+    st.session_state.squad_ids = [p['element'] for p in sorted_picks]
+    st.session_state.starter_ids = [p['element'] for p in sorted_picks if p['position'] <= 11]
+    st.session_state.bench_ids = [p['element'] for p in sorted_picks if p['position'] > 11]
+    cap_list, vc_list = [p['element'] for p in sorted_picks if p.get('is_captain')], [p['element'] for p in sorted_picks if p.get('is_vice_captain')]
     st.session_state.cap_id = cap_list[0] if cap_list else st.session_state.starter_ids[0]
     st.session_state.vc_id = vc_list[0] if vc_list else st.session_state.starter_ids[1]
-    st.session_state.bank_bal, st.session_state.loaded_team_id, st.session_state.free_transfers = bank, clean_id, calc_ft
+    st.session_state.bank_bal, st.session_state.loaded_team_id = bank, clean_id
+    st.session_state.free_transfers, st.session_state.orig_ft, st.session_state.transfer_hit = calc_ft, calc_ft, 0
     st.session_state.ai_suggestion, st.session_state.view_gw, st.session_state.last_pitch_msg = None, next_gw, ''
+    st.session_state.user_leagues = classic_leagues
     st.session_state.manager_info = {'name': manager_name, 'overall_pts': overall_pts, 'overall_rank': overall_rank, 'prev_rank': prev_rank, 'live_gw_pts': live_gw_pts, 'gw_rank': gw_rank, 'loaded_gw': loaded_gw, 'fh_note': fh_note}
-
 if nav_choice == "⚽ Pitch & AI":
-    c1, c2, c3 = st.columns([2.2, 0.9, 1.1])
+    c1, c2, c3 = st.columns([2.1, 0.85, 1.25])
     with c1: team_id_input = st.text_input("Enter FPL Team ID", value="", placeholder="e.g. 116472")
     with c2:
         st.write(""); st.write("")
         enter_btn = st.button("Enter", type="primary", use_container_width=True)
     with c3:
         st.markdown("<div style='font-size:13px;font-weight:600;margin-bottom:4px;'>Free Transfers</div>", unsafe_allow_html=True)
-        st.markdown(f"<div class='ft-box'>{st.session_state.free_transfers}</div>", unsafe_allow_html=True)
+        hit_badge = f" <span style='color:#ff2882;font-weight:900;'>(-{st.session_state.transfer_hit} pts)</span>" if st.session_state.transfer_hit > 0 else ""
+        st.markdown(f"<div class='ft-box'>{st.session_state.free_transfers}{hit_badge}</div>", unsafe_allow_html=True)
 
     clean_id = team_id_input.strip()
     if enter_btn:
@@ -248,7 +286,8 @@ if nav_choice == "⚽ Pitch & AI":
         rank_diff = m['prev_rank'] - m['overall_rank']
         arrow = f"<span style='color:#00ff87;'>▲ +{rank_diff:,}</span>" if rank_diff > 0 else (f"<span style='color:#ff2882;'>▼ -{abs(rank_diff):,}</span>" if rank_diff < 0 else "<span style='color:#ffe659;'>➖ 0</span>")
         sq_label = m['fh_note'] if m['fh_note'] else f"GW {m['loaded_gw']} Squad"
-        st.markdown(f"""<div class="kpi-grid"><div class="kpi-card"><div class="kpi-label">Manager</div><div class="kpi-value" style="font-size:14px;">{m['name']}</div><div class="kpi-sub" style="color:#00ff87;">Bank: £{st.session_state.bank_bal:.1f}m • FT: {st.session_state.free_transfers}</div></div><div class="kpi-card"><div class="kpi-label">Live Overall Rank</div><div class="kpi-value">{m['overall_rank']:,}</div><div class="kpi-sub">{arrow} vs prev GW</div></div><div class="kpi-card"><div class="kpi-label">GW {m['loaded_gw']} Live Points</div><div class="kpi-value">{m['live_gw_pts']} pts <span style="font-size:11px;color:#a0a0b8;">(Avg {avg_gw_score})</span></div><div class="kpi-sub" style="color:#00ff87;">GW Rank: {m['gw_rank']:,}</div></div><div class="kpi-card"><div class="kpi-label">Season Points</div><div class="kpi-value">{m['overall_pts']:,}</div><div class="kpi-sub" style="color:#ffe659;">{sq_label}</div></div></div>""", unsafe_allow_html=True)
+        live_lbl = f"GW {m['loaded_gw']} Live Points 🔴" if is_gw_live else f"GW {m['loaded_gw']} Points"
+        st.markdown(f"""<div class="kpi-grid"><div class="kpi-card"><div class="kpi-label">Manager</div><div class="kpi-value" style="font-size:14px;">{m['name']}</div><div class="kpi-sub" style="color:#00ff87;">Bank: £{st.session_state.bank_bal:.1f}m • FT: {st.session_state.free_transfers}</div></div><div class="kpi-card"><div class="kpi-label">Overall Rank {'🔴' if is_gw_live else ''}</div><div class="kpi-value">{m['overall_rank']:,}</div><div class="kpi-sub">{arrow} vs prev GW</div></div><div class="kpi-card"><div class="kpi-label">{live_lbl}</div><div class="kpi-value">{m['live_gw_pts']} pts <span style="font-size:11px;color:#a0a0b8;">(Avg {avg_gw_score})</span></div><div class="kpi-sub" style="color:#00ff87;">GW Rank: {m['gw_rank']:,}</div></div><div class="kpi-card"><div class="kpi-label">Season Points</div><div class="kpi-value">{m['overall_pts']:,}</div><div class="kpi-sub" style="color:#ffe659;">{sq_label}</div></div></div>""", unsafe_allow_html=True)
 
         b1, b2 = st.columns([1, 1])
         with b1:
@@ -293,8 +332,11 @@ if nav_choice == "⚽ Pitch & AI":
                 cy, cn = st.columns(2)
                 with cy:
                     if st.button("✅ Confirm AI Transfer", use_container_width=True, type="primary"):
+                        n_tr = len(sug['sold'])
                         st.session_state.squad_ids, st.session_state.starter_ids = sug['new_squad_ids'], sug['new_starter_ids']
+                        st.session_state.bench_ids = [x for x in st.session_state.squad_ids if x not in st.session_state.starter_ids]
                         st.session_state.bank_bal = round(st.session_state.bank_bal + sum(p['Price'] for p in sug['sold']) - sum(p['Price'] for p in sug['bought']), 1)
+                        apply_transfer_cost(n_tr)
                         if st.session_state.cap_id not in st.session_state.starter_ids: st.session_state.cap_id = st.session_state.starter_ids[0]
                         if st.session_state.vc_id not in st.session_state.starter_ids: st.session_state.vc_id = st.session_state.starter_ids[1]
                         st.session_state.ai_suggestion = None; st.rerun()
@@ -308,19 +350,19 @@ if nav_choice == "⚽ Pitch & AI":
         with nav_r:
             if st.button("Next GW ▶️", disabled=(active_plan_gw >= 38), use_container_width=True): st.session_state.view_gw += 1; st.session_state.ai_suggestion = None; st.rerun()
 
-        squad_df = df[df['id'].isin(st.session_state.squad_ids)].copy()
-        squad_df['Is_Starter'] = squad_df['id'].isin(st.session_state.starter_ids)
-        starters, bench = squad_df[squad_df['Is_Starter']].copy(), squad_df[~squad_df['Is_Starter']].copy()
-        bench['Pos_Ord'] = bench['Pos'].map({'GKP': 1, 'DEF': 2, 'MID': 3, 'FWD': 4})
-        bench = bench.sort_values(by=['Pos_Ord', 'xPts'], ascending=[True, False])
+        starters = df[df['id'].isin(st.session_state.starter_ids)].copy()
+        bench_order_map = {pid: idx for idx, pid in enumerate(st.session_state.bench_ids)}
+        bench = df[df['id'].isin(st.session_state.bench_ids)].copy()
+        bench['B_Ord'] = bench['id'].map(bench_order_map).fillna(99)
+        bench = bench.sort_values(by='B_Ord')
 
         cap_id, vc_id = st.session_state.cap_id, st.session_state.vc_id
         cap_xpts = starters.loc[starters['id'] == cap_id, 'xPts'].values[0] if cap_id in starters['id'].values else 0
         proj_pts = round(starters['xPts'].sum() + cap_xpts, 1)
 
         pitch_meta = {}
-        for _, p in squad_df.iterrows():
-            pid, is_st = int(p['id']), bool(p['Is_Starter'])
+        for _, p in pd.concat([starters, bench]).iterrows():
+            pid, is_st = int(p['id']), int(p['id']) in st.session_state.starter_ids
             subs = []
             for _, cand in (bench if is_st else starters).iterrows():
                 cid = int(cand['id'])
@@ -328,6 +370,11 @@ if nav_choice == "⚽ Pitch & AI":
                 pc = df[df['id'].isin(new_st)]['Pos'].value_counts().to_dict()
                 if pc.get('GKP', 0) == 1 and pc.get('DEF', 0) >= 3 and pc.get('MID', 0) >= 2 and pc.get('FWD', 0) >= 1:
                     subs.append({'id': cid, 'name': f"{cand['web_name']} ({cand['Pos']} • {cand['Team']})"})
+            if not is_st and p['Pos'] != 'GKP':
+                for _, bcand in bench.iterrows():
+                    bcid = int(bcand['id'])
+                    if bcid != pid and bcand['Pos'] != 'GKP':
+                        subs.append({'id': bcid, 'name': f"Bench Order ↔ {bcand['web_name']} ({bcand['Pos']})"})
             max_bud = round(float(p['Price']) + st.session_state.bank_bal, 1)
             rem_teams = df[df['id'].isin([x for x in st.session_state.squad_ids if x != pid])]['Team'].value_counts().to_dict()
             ok_teams = [t for t in df['Team'].unique() if rem_teams.get(t, 0) < 3]
@@ -352,70 +399,25 @@ if nav_choice == "⚽ Pitch & AI":
                 if st.session_state.cap_id == pid: st.session_state.cap_id = st.session_state.vc_id
                 st.session_state.vc_id = pid; st.rerun()
             elif act == "sub" and tid > 0:
-                is_s = pid in st.session_state.starter_ids
-                st.session_state.starter_ids = [tid if x == pid else x for x in st.session_state.starter_ids] if is_s else [pid if x == tid else x for x in st.session_state.starter_ids]
-                if st.session_state.cap_id == (pid if is_s else tid): st.session_state.cap_id = (tid if is_s else pid)
-                if st.session_state.vc_id == (pid if is_s else tid): st.session_state.vc_id = (tid if is_s else pid)
+                if pid in st.session_state.bench_ids and tid in st.session_state.bench_ids:
+                    i1, i2 = st.session_state.bench_ids.index(pid), st.session_state.bench_ids.index(tid)
+                    st.session_state.bench_ids[i1], st.session_state.bench_ids[i2] = st.session_state.bench_ids[i2], st.session_state.bench_ids[i1]
+                else:
+                    is_s = pid in st.session_state.starter_ids
+                    st.session_state.starter_ids = [tid if x == pid else x for x in st.session_state.starter_ids] if is_s else [pid if x == tid else x for x in st.session_state.starter_ids]
+                    st.session_state.bench_ids = [pid if x == tid else x for x in st.session_state.bench_ids] if is_s else [tid if x == pid else x for x in st.session_state.bench_ids]
+                    if st.session_state.cap_id == (pid if is_s else tid): st.session_state.cap_id = (tid if is_s else pid)
+                    if st.session_state.vc_id == (pid if is_s else tid): st.session_state.vc_id = (tid if is_s else pid)
                 st.rerun()
             elif act == "tr" and tid > 0:
                 old_p, new_p = float(df.loc[df['id'] == pid, 'Price'].values[0]), float(df.loc[df['id'] == tid, 'Price'].values[0])
                 if old_p + st.session_state.bank_bal >= new_p and tid not in st.session_state.squad_ids:
                     st.session_state.squad_ids = [tid if x == pid else x for x in st.session_state.squad_ids]
                     st.session_state.starter_ids = [tid if x == pid else x for x in st.session_state.starter_ids]
+                    st.session_state.bench_ids = [tid if x == pid else x for x in st.session_state.bench_ids]
                     if st.session_state.cap_id == pid: st.session_state.cap_id = tid
                     if st.session_state.vc_id == pid: st.session_state.vc_id = tid
                     st.session_state.bank_bal = round(st.session_state.bank_bal + old_p - new_p, 1)
+                    apply_transfer_cost(1)
                 st.rerun()
     else: st.info("💡 Uporer ghore tomar **FPL Team ID** bosiye sobuj **Enter** button chapo!")
-
-elif nav_choice == "📋 All Players":
-    st.subheader(f"📋 All {len(df)} FPL Players — Value (Max to Min) & Live Search")
-    db_df = df.sort_values(by=['Price', 'xPts'], ascending=[False, False])[['web_name', 'Full_Name', 'Team', 'Pos', 'Plan_Fix', 'Price', 'Own_%', 'total_points', 'Form', 'xG_90', 'xA_90', 'CS_%', 'xDefCon', 'xPts']].copy()
-    db_df.rename(columns={'Plan_Fix': 'NextFix'}, inplace=True)
-    players_json = json.dumps(db_df.to_dict(orient='records'))
-    teams_options = "".join([f"<option value='{t}'>{t}</option>" for t in sorted(df['Team'].dropna().unique().tolist())])
-    components.html(f"""<div style="font-family:sans-serif;color:#fff;"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-bottom:10px;background:#1a1a2e;padding:10px;border-radius:10px;"><div><label style="font-size:11px;color:#00ff87;font-weight:700;">🔍 SEARCH</label><input id="pSearch" type="text" placeholder="Type name..." oninput="filterTable()" style="width:100%;padding:8px;border-radius:6px;border:1px solid #444;background:#0f0f1a;color:#fff;font-size:13px;box-sizing:border-box;margin-top:3px;"></div><div><label style="font-size:11px;color:#00ff87;font-weight:700;">💰 MAX VALUE</label><select id="pPrice" onchange="filterTable()" style="width:100%;padding:8px;border-radius:6px;border:1px solid #444;background:#0f0f1a;color:#fff;font-size:13px;margin-top:3px;"><option value="16.0">All (Max → Min)</option><option value="13.0">≤ £13.0m</option><option value="10.5">≤ £10.5m</option><option value="9.0">≤ £9.0m</option><option value="8.0">≤ £8.0m</option><option value="7.0">≤ £7.0m</option><option value="6.0">≤ £6.0m</option><option value="5.5">≤ £5.5m</option><option value="5.0">≤ £5.0m</option><option value="4.5">≤ £4.5m</option></select></div><div><label style="font-size:11px;color:#00ff87;font-weight:700;">🏃 POS</label><select id="pPos" onchange="filterTable()" style="width:100%;padding:8px;border-radius:6px;border:1px solid #444;background:#0f0f1a;color:#fff;font-size:13px;margin-top:3px;"><option value="ALL">All</option><option value="GKP">GKP</option><option value="DEF">DEF</option><option value="MID">MID</option><option value="FWD">FWD</option></select></div><div><label style="font-size:11px;color:#00ff87;font-weight:700;">🛡️ TEAM</label><select id="pTeam" onchange="filterTable()" style="width:100%;padding:8px;border-radius:6px;border:1px solid #444;background:#0f0f1a;color:#fff;font-size:13px;margin-top:3px;"><option value="ALL">All</option>{teams_options}</select></div></div><div id="pCount" style="font-size:12px;color:#a0a0b8;margin-bottom:6px;"></div><div style="overflow-x:auto;max-height:550px;border-radius:10px;border:1px solid #333;"><table style="width:100%;border-collapse:collapse;font-size:12px;text-align:center;background:#121220;"><thead style="position:sticky;top:0;background:#37003c;color:#00ff87;"><tr><th style="padding:8px;text-align:left;">Player</th><th>Team</th><th>Pos</th><th>GW{active_plan_gw}</th><th style="color:#fff;">Price ▼</th><th>Own%</th><th>Pts</th><th>Form</th><th>xG/90</th><th>xA/90</th><th>CS%</th><th>xDefCon</th><th>xPts</th></tr></thead><tbody id="pBody"></tbody></table></div></div><script>const ALL_PLAYERS={players_json};const bs=(v,h,m)=>v>=h?"background:#00ff87;color:#000;font-weight:800;":(v>=m?"background:#ffe659;color:#000;font-weight:700;":"background:#ff2882;color:#fff;font-weight:700;");function filterTable(){{const q=document.getElementById("pSearch").value.toLowerCase().trim(),maxP=parseFloat(document.getElementById("pPrice").value),pos=document.getElementById("pPos").value,team=document.getElementById("pTeam").value;const fl=ALL_PLAYERS.filter(p=>p.Price<=maxP&&(pos==="ALL"||p.Pos===pos)&&(team==="ALL"||p.Team===team)&&(!q||p.web_name.toLowerCase().includes(q)||p.Full_Name.toLowerCase().includes(q)));document.getElementById("pCount").innerHTML="Showing <b>"+fl.length+"</b> players";document.getElementById("pBody").innerHTML=fl.map(p=>`<tr style="border-bottom:1px solid #26263a;"><td style="padding:7px 6px;text-align:left;font-weight:700;">${{p.web_name}}</td><td>${{p.Team}}</td><td>${{p.Pos}}</td><td>${{p.NextFix}}</td><td style="font-weight:800;color:#00ff87;">£${{p.Price.toFixed(1)}}m</td><td>${{p['Own_%']}}%</td><td>${{p.total_points}}</td><td style="${{bs(p.Form,5,3)}}">${{p.Form.toFixed(1)}}</td><td style="${{bs(p.xG_90,0.35,0.15)}}">${{p.xG_90.toFixed(2)}}</td><td style="${{bs(p.xA_90,0.25,0.10)}}">${{p.xA_90.toFixed(2)}}</td><td style="${{bs(p['CS_%'],35,22)}}">${{p['CS_%'].toFixed(1)}}%</td><td>${{p.xDefCon.toFixed(2)}}</td><td style="font-weight:900;">${{p.xPts.toFixed(2)}}</td></tr>`).join("");}}filterTable();</script>""", height=660)
-
-elif nav_choice == "💰 Price Changes":
-    st.subheader("💰 Live Price Rise & Fall Predictions")
-    c1, c2 = st.columns(2)
-    with c1: st.write("🔥 **Top 15 Price Risers**"); st.dataframe(df.sort_values(by='Net_Trans', ascending=False)[['web_name', 'Team', 'Pos', 'Price', 'Own_%', 'Net_Trans', 'Price_Trend']].head(15), use_container_width=True, hide_index=True)
-    with c2: st.write("❄️ **Top 15 Price Fallers**"); st.dataframe(df.sort_values(by='Net_Trans', ascending=True)[['web_name', 'Team', 'Pos', 'Price', 'Own_%', 'Net_Trans', 'Price_Trend']].head(15), use_container_width=True, hide_index=True)
-
-elif nav_choice == "🗓️ Fixtures":
-    st.subheader(f"🗓️ Fixture Tracker (GW{next_gw} - GW{next_gw+4})")
-    fdr_filter = st.selectbox("Filter & Sort Fixtures", ["🟢 All Teams (Easy → Hard)", "🟢 Easy Run Only (Avg FDR ≤ 2.8)", "🟡 Medium Run Only (Avg FDR 2.81 - 3.3)", "🔴 Hard Run Only (Avg FDR > 3.3)", "🔴 All Teams (Hard → Easy)"])
-    target_gws = list(range(next_gw, next_gw + 5))
-    tracker_rows = []
-    for _, t in teams.iterrows():
-        tid, tname = t['id'], t['short_name']
-        row, tot_fdr, cnt = {'Team': tname}, 0, 0
-        for gw in target_gws:
-            m_list = upcoming[(upcoming['event'] == gw) & ((upcoming['team_h'] == tid) | (upcoming['team_a'] == tid))]
-            if len(m_list) == 0: row[f'GW{gw}'] = "BLANK [5]"; tot_fdr += 5
-            else:
-                s = []
-                for _, m in m_list.iterrows():
-                    opp = team_map[m['team_a']] if m['team_h'] == tid else team_map[m['team_h']]
-                    ha = "H" if m['team_h'] == tid else "A"
-                    fdr = m['team_h_difficulty'] if m['team_h'] == tid else m['team_a_difficulty']
-                    s.append(f"{opp}({ha}) [{fdr}]"); tot_fdr += fdr; cnt += 1
-                row[f'GW{gw}'] = " / ".join(s)
-        row['Avg_FDR'] = round(tot_fdr / max(cnt, 1), 2); tracker_rows.append(row)
-
-    fdr_df = pd.DataFrame(tracker_rows)
-    if "Easy Run Only" in fdr_filter: fdr_df = fdr_df[fdr_df['Avg_FDR'] <= 2.80].sort_values(by='Avg_FDR')
-    elif "Medium Run Only" in fdr_filter: fdr_df = fdr_df[(fdr_df['Avg_FDR'] > 2.80) & (fdr_df['Avg_FDR'] <= 3.30)].sort_values(by='Avg_FDR')
-    elif "Hard Run Only" in fdr_filter: fdr_df = fdr_df[fdr_df['Avg_FDR'] > 3.30].sort_values(by='Avg_FDR', ascending=False)
-    elif "Hard → Easy" in fdr_filter: fdr_df = fdr_df.sort_values(by='Avg_FDR', ascending=False)
-    else: fdr_df = fdr_df.sort_values(by='Avg_FDR')
-
-    def color_fdr(val):
-        s = str(val)
-        if "[1]" in s or "[2]" in s: return "background-color:#00ff87;color:#000;font-weight:bold;"
-        if "[3]" in s: return "background-color:#ffe659;color:#000;font-weight:bold;"
-        if "[4]" in s or "[5]" in s or "BLANK" in s: return "background-color:#ff2882;color:#fff;font-weight:bold;"
-        return ""
-
-    styled_fdr = fdr_df.style.map(color_fdr, subset=[f'GW{gw}' for gw in target_gws]).format({"Avg_FDR": "{:.2f}"})
-    st.dataframe(styled_fdr, use_container_width=True, hide_index=True, height=740)
