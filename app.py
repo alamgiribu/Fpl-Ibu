@@ -1,4 +1,4 @@
-import json, requests, pandas as pd, numpy as np, streamlit as st
+import base64, json, requests, pandas as pd, numpy as np, streamlit as st
 import streamlit.components.v1 as components
 from scipy.optimize import milp, LinearConstraint, Bounds
 
@@ -11,6 +11,7 @@ st.markdown("""
 .brand-title { font-size: 23px; font-weight: 900; color: #fff; margin: 0; }
 .brand-title span { color: #00ff87; }
 button[kind="primary"] { background-color: #00ff87 !important; color: #000 !important; font-weight: 900 !important; border: none !important; }
+.ft-box { background: #1a1a2e; border: 1px solid #333; border-radius: 8px; padding: 7px 10px; text-align: center; color: #00ff87; font-weight: 900; font-size: 15px; }
 .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 8px 0; }
 .kpi-card { background: #1a1a2e; border-left: 4px solid #00ff87; padding: 9px 11px; border-radius: 10px; color: #fff; }
 .kpi-label { font-size: 10px; color: #a0a0b8; text-transform: uppercase; }
@@ -21,10 +22,101 @@ button[kind="primary"] { background-color: #00ff87 !important; color: #000 !impo
 div[data-testid="stRadio"] > div { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: 100%; }
 div[data-testid="stRadio"] label { background: #1a1a2e; border: 1px solid #333; border-radius: 10px; padding: 9px 4px; text-align: center; justify-content: center; font-weight: 700; font-size: 12px; cursor: pointer; margin: 0 !important; }
 div[data-testid="stRadio"] label[data-checked="true"], div[data-testid="stRadio"] div[aria-checked="true"] { background: #37003c !important; border-color: #00ff87 !important; color: #00ff87 !important; }
-.pitch-wrap { background: linear-gradient(180deg, #1b7a3d 0%, #23964c 50%, #1b7a3d 100%); border: 2px solid rgba(255,255,255,0.45); border-radius: 12px; padding: 8px 4px; }
-.bench-wrap { background: #1a1a2e; border: 1px solid #333; border-radius: 10px; padding: 6px 4px; margin-top: 8px; }
 </style>
 """, unsafe_allow_html=True)
+
+_PITCH_HTML = """<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: transparent; }
+  .pitch { background: linear-gradient(180deg, #1b7a3d 0%, #23964c 50%, #1b7a3d 100%); border: 2px solid rgba(255,255,255,0.45); border-radius: 12px; padding: 8px 3px; }
+  .bench { background: #1a1a2e; border-radius: 10px; padding: 6px 3px; margin-top: 8px; border: 1px solid #333; }
+  .row { display: flex; justify-content: center; align-items: stretch; width: 100%; margin: 5px 0; }
+  .card { cursor: pointer; flex: 1 1 0; max-width: 19.2%; min-width: 55px; background: rgba(255,255,255,0.97); color: #111; border-radius: 7px; text-align: center; box-shadow: 0 2px 5px rgba(0,0,0,0.4); overflow: hidden; margin: 2px; transition: transform 0.1s; user-select: none; }
+  .card:active { transform: scale(0.95); }
+  .c-top { background: #37003c; color: #fff; font-size: 9px; font-weight: 700; padding: 2px 1px; white-space: nowrap; }
+  .c-name { font-size: 11px; font-weight: 800; padding: 3px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-fix { font-size: 9px; font-weight: 800; padding: 2px; }
+  .c-pts { background: #1a1a2e; color: #00ff87; font-size: 10px; font-weight: 900; padding: 2px; }
+  .badge-c { background: #00ff87; color: #000; padding: 1px 4px; border-radius: 3px; font-weight: 900; font-size: 9px; margin-left: 2px; }
+  .badge-vc { background: #ffe659; color: #000; padding: 1px 4px; border-radius: 3px; font-weight: 900; font-size: 9px; margin-left: 2px; }
+  .modal-bg { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.82); z-index: 9999; justify-content: center; align-items: center; padding: 10px; box-sizing: border-box; }
+  .modal-box { background: #1a1a2e; border: 2px solid #00ff87; border-radius: 14px; width: 100%; max-width: 340px; padding: 14px; color: #fff; box-shadow: 0 8px 25px rgba(0,0,0,0.8); }
+  .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .m-btn { padding: 9px; border-radius: 8px; font-weight: 800; cursor: pointer; font-size: 13px; }
+  .opt-btn { background: #121220; color: #fff; border: 1px solid #444; padding: 7px; border-radius: 6px; text-align: left; font-size: 12px; font-weight: 700; cursor: pointer; width: 100%; }
+  .opt-btn:hover { border-color: #00ff87; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<div id="pModal" class="modal-bg">
+  <div class="modal-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #333;padding-bottom:8px;margin-bottom:10px;">
+      <div><div id="mName" style="font-size:17px;font-weight:900;color:#00ff87;"></div><div id="mInfo" style="font-size:11px;color:#a0a0b8;"></div></div>
+      <button onclick="closeM()" style="background:#ff2882;color:#fff;border:none;border-radius:6px;padding:4px 10px;font-weight:800;cursor:pointer;">✕</button>
+    </div>
+    <div class="btn-grid">
+      <button onclick="showBox('sub')" class="m-btn" style="background:#37003c;color:#fff;border:1px solid #00ff87;">🔄 Substitute</button>
+      <button onclick="showBox('tr')" class="m-btn" style="background:#37003c;color:#fff;border:1px solid #00ff87;">🔁 Transfer</button>
+      <button id="bCap" onclick="sendAct('cap',0)" class="m-btn" style="background:#00ff87;color:#000;border:none;">©️ Captain</button>
+      <button id="bVc" onclick="sendAct('vc',0)" class="m-btn" style="background:#ffe659;color:#000;border:none;">✌️ Vice-Cap</button>
+    </div>
+    <div id="listBox" style="display:none;margin-top:10px;">
+      <input id="trSearch" type="text" placeholder="Type player name to filter..." oninput="filterTr()" style="display:none;width:100%;padding:7px;margin-bottom:6px;border-radius:6px;border:1px solid #00ff87;background:#0f0f1a;color:#fff;font-size:12px;box-sizing:border-box;">
+      <div id="optList" style="display:flex;flex-direction:column;gap:5px;max-height:185px;overflow-y:auto;"></div>
+    </div>
+  </div>
+</div>
+<script>
+let PM = {}, curId = null;
+function sendToStreamlit(type, data) { window.parent.postMessage(Object.assign({isStreamlitMessage: true, type: type}, data), "*"); }
+function renderCard(p) {
+  const badge = p.is_cap ? '<span class="badge-c">C</span>' : (p.is_vc ? '<span class="badge-vc">VC</span>' : '');
+  const fBg = p.fdr <= 2 ? '#00ff87' : (p.fdr === 3 ? '#ffe659' : '#ff2882');
+  const fFg = p.fdr <= 3 ? '#000' : '#fff';
+  return `<div class="card" onclick="openM(${p.id})"><div class="c-top">${p.team} £${p.price}</div><div class="c-name">${p.name}${badge}</div><div class="c-fix" style="background:${fBg};color:${fFg};">${p.fix}</div><div class="c-pts">${p.xpts} xPts</div></div>`;
+}
+function renderPitch(payload) {
+  PM = payload.meta;
+  const rows = payload.rows;
+  document.getElementById("root").innerHTML = `<div class="pitch"><div class="row">${rows.GKP.map(renderCard).join("")}</div><div class="row">${rows.DEF.map(renderCard).join("")}</div><div class="row">${rows.MID.map(renderCard).join("")}</div><div class="row">${rows.FWD.map(renderCard).join("")}</div></div><div class="bench"><div style="color:#a0a0b8;font-size:10px;font-weight:800;text-align:center;margin-bottom:3px;">SUBSTITUTES (BENCH)</div><div class="row">${rows.BENCH.map(renderCard).join("")}</div></div>`;
+  sendToStreamlit("streamlit:setFrameHeight", {height: 455});
+}
+function openM(pid) {
+  curId = pid; const p = PM[pid];
+  document.getElementById("mName").innerText = p.name;
+  document.getElementById("mInfo").innerText = p.info;
+  document.getElementById("listBox").style.display = "none";
+  document.getElementById("bCap").style.display = p.is_starter ? "block" : "none";
+  document.getElementById("bVc").style.display = p.is_starter ? "block" : "none";
+  document.getElementById("pModal").style.display = "flex";
+}
+function closeM() { document.getElementById("pModal").style.display = "none"; }
+function showBox(mode) {
+  const box = document.getElementById("optList"), srch = document.getElementById("trSearch");
+  document.getElementById("listBox").style.display = "block";
+  if (mode === "sub") {
+    srch.style.display = "none";
+    box.innerHTML = PM[curId].subs.map(s => `<button class="opt-btn" onclick="sendAct('sub',${s.id})">🔄 ${s.name}</button>`).join("") || "<div style='font-size:12px;color:#aaa;'>No valid formation swap</div>";
+  } else { srch.style.display = "block"; srch.value = ""; filterTr(); }
+}
+function filterTr() {
+  const q = document.getElementById("trSearch").value.toLowerCase();
+  const trs = PM[curId].transfers.filter(t => t.name.toLowerCase().includes(q)).slice(0, 40);
+  document.getElementById("optList").innerHTML = trs.map(t => `<button class="opt-btn" onclick="sendAct('tr',${t.id})">✅ ${t.name}</button>`).join("") || "<div style='font-size:12px;color:#aaa;'>No player found</div>";
+}
+function sendAct(act, tid) { closeM(); sendToStreamlit("streamlit:setComponentValue", {value: act + ":" + curId + ":" + tid + ":" + Date.now()}); }
+window.addEventListener("message", function(event) { if (event.data.type === "streamlit:render") renderPitch(event.data.args.payload); });
+sendToStreamlit("streamlit:componentReady", {apiVersion: 1});
+</script>
+</body>
+</html>"""
+
+_PITCH_URL = "data:text/html;base64," + base64.b64encode(_PITCH_HTML.encode("utf-8")).decode("utf-8")
+interactive_pitch = components.declare_component("interactive_fpl_pitch", url=_PITCH_URL)
 
 @st.cache_data(ttl=60)
 def load_live_fpl():
@@ -67,25 +159,11 @@ with h2:
         st.rerun()
 
 if deadline_iso:
-    components.html(f"""
-    <div style="background:#1a1a2e;border:1px solid #37003c;padding:9px 14px;border-radius:10px;font-family:sans-serif;display:flex;justify-content:space-between;align-items:center;">
-        <div style="font-size:12px;color:#00ff87;font-weight:800;">⏰ GW {next_gw} DEADLINE</div>
-        <div id="fpl-timer" style="font-size:16px;font-weight:900;color:#fff;">Loading...</div>
-    </div>
-    <script>
-        const target = new Date("{deadline_iso}").getTime();
-        function updateTimer() {{
-            const diff = target - new Date().getTime();
-            if (diff <= 0) {{ document.getElementById("fpl-timer").innerHTML = "🔒 DEADLINE PASSED"; return; }}
-            const d = Math.floor(diff / 86400000), h = Math.floor((diff % 86400000) / 3600000), m = Math.floor((diff % 3600000) / 60000), s = Math.floor((diff % 60000) / 1000);
-            document.getElementById("fpl-timer").innerHTML = (d > 0 ? d + "d " : "") + String(h).padStart(2,'0') + "h : " + String(m).padStart(2,'0') + "m : " + String(s).padStart(2,'0') + "s";
-        }}
-        updateTimer(); setInterval(updateTimer, 1000);
-    </script>""", height=48)
+    components.html(f"""<div style="background:#1a1a2e;border:1px solid #37003c;padding:9px 14px;border-radius:10px;font-family:sans-serif;display:flex;justify-content:space-between;align-items:center;"><div style="font-size:12px;color:#00ff87;font-weight:800;">⏰ GW {next_gw} DEADLINE</div><div id="fpl-timer" style="font-size:16px;font-weight:900;color:#fff;">Loading...</div></div><script>const target=new Date("{deadline_iso}").getTime();function updateTimer(){{const diff=target-new Date().getTime();if(diff<=0){{document.getElementById("fpl-timer").innerHTML="🔒 DEADLINE PASSED";return;}}const d=Math.floor(diff/86400000),h=Math.floor((diff%86400000)/3600000),m=Math.floor((diff%3600000)/60000),s=Math.floor((diff%60000)/1000);document.getElementById("fpl-timer").innerHTML=(d>0?d+"d ":"")+String(h).padStart(2,'0')+"h : "+String(m).padStart(2,'0')+"m : "+String(s).padStart(2,'0')+"s";}}updateTimer();setInterval(updateTimer,1000);</script>""", height=48)
 
 nav_choice = st.radio("Navigation", ["⚽ Pitch & AI", "📋 All Players", "💰 Price Changes", "🗓️ Fixtures"], horizontal=True, label_visibility="collapsed")
 
-for k, v in [('loaded_team_id', ''), ('squad_ids', []), ('starter_ids', []), ('cap_id', None), ('vc_id', None), ('bank_bal', 0.0), ('manager_info', None), ('ai_suggestion', None), ('view_gw', next_gw), ('free_transfers', 0), ('modal_pid', None), ('modal_mode', None)]:
+for k, v in [('loaded_team_id', ''), ('squad_ids', []), ('starter_ids', []), ('cap_id', None), ('vc_id', None), ('bank_bal', 0.0), ('manager_info', None), ('ai_suggestion', None), ('view_gw', next_gw), ('free_transfers', 0), ('last_pitch_msg', '')]:
     if k not in st.session_state:
         st.session_state[k] = v
 
@@ -199,7 +277,6 @@ def load_user_squad(clean_id):
         if len(past_gws) >= 2:
             prev_rank = past_gws[-2].get('overall_rank', overall_rank)
 
-        # Exact Official FPL Free Transfer Logic (No +1 gain during WC/FH week + GW16 5-FT top-up)
         ft = 1
         for g in past_gws:
             ev = g['event']
@@ -230,95 +307,8 @@ def load_user_squad(clean_id):
     st.session_state.cap_id = cap_list[0] if cap_list else st.session_state.starter_ids[0]
     st.session_state.vc_id = vc_list[0] if vc_list else st.session_state.starter_ids[1]
     st.session_state.bank_bal, st.session_state.loaded_team_id, st.session_state.free_transfers = bank, clean_id, calc_ft
-    st.session_state.ai_suggestion, st.session_state.view_gw, st.session_state.modal_pid, st.session_state.modal_mode = None, next_gw, None, None
+    st.session_state.ai_suggestion, st.session_state.view_gw, st.session_state.last_pitch_msg = None, next_gw, ''
     st.session_state.manager_info = {'name': manager_name, 'overall_pts': overall_pts, 'overall_rank': overall_rank, 'prev_rank': prev_rank, 'live_gw_pts': live_gw_pts, 'gw_rank': gw_rank, 'loaded_gw': loaded_gw, 'fh_note': fh_note}
-
-# --- NATIVE POPUP DIALOG WHEN ANY PLAYER ON PITCH IS CLICKED ---
-@st.dialog("⚽ Player Options")
-def show_player_popup(pid):
-    p_row = df[df['id'] == pid].iloc[0]
-    is_st = pid in st.session_state.starter_ids
-    st.markdown(f"### {p_row['web_name']} ({p_row['Pos']} • {p_row['Team']})")
-    st.caption(f"Price: £{p_row['Price']}m | GW{active_plan_gw}: {p_row['Plan_Fix']} | Projected: {p_row['xPts']} xPts")
-
-    b1, b2, b3, b4 = st.columns(4)
-    with b1:
-        if st.button("🔄 Sub", use_container_width=True):
-            st.session_state.modal_mode = "sub"
-    with b2:
-        if st.button("🔁 Transfer", use_container_width=True):
-            st.session_state.modal_mode = "tr"
-    with b3:
-        if st.button("©️ Cap", disabled=(not is_st), use_container_width=True):
-            if st.session_state.vc_id == pid:
-                st.session_state.vc_id = st.session_state.cap_id
-            st.session_state.cap_id = pid
-            st.session_state.modal_pid = None
-            st.session_state.modal_mode = None
-            st.rerun()
-    with b4:
-        if st.button("✌️ VC", disabled=(not is_st), use_container_width=True):
-            if st.session_state.cap_id == pid:
-                st.session_state.cap_id = st.session_state.vc_id
-            st.session_state.vc_id = pid
-            st.session_state.modal_pid = None
-            st.session_state.modal_mode = None
-            st.rerun()
-
-    st.divider()
-
-    # MODE 1: SUBSTITUTE WITH ANY VALID SQUAD PLAYER
-    if st.session_state.modal_mode == "sub":
-        st.write("**🔄 Select Squad Player to Swap With:**")
-        squad_df = df[df['id'].isin(st.session_state.squad_ids)].copy()
-        pool = squad_df[~squad_df['id'].isin(st.session_state.starter_ids)] if is_st else squad_df[squad_df['id'].isin(st.session_state.starter_ids)]
-        valid_cands = []
-        for _, cand in pool.iterrows():
-            cid = int(cand['id'])
-            new_st = [cid if x == pid else x for x in st.session_state.starter_ids] if is_st else [pid if x == cid else x for x in st.session_state.starter_ids]
-            pc = df[df['id'].isin(new_st)]['Pos'].value_counts().to_dict()
-            if pc.get('GKP', 0) == 1 and pc.get('DEF', 0) >= 3 and pc.get('MID', 0) >= 2 and pc.get('FWD', 0) >= 1:
-                valid_cands.append(cand)
-
-        if valid_cands:
-            for cand in valid_cands:
-                cid = int(cand['id'])
-                if st.button(f"🔄 Swap with {cand['web_name']} ({cand['Pos']} • {cand['Team']} • {cand['xPts']} pts)", key=f"sw_{cid}", use_container_width=True):
-                    st.session_state.starter_ids = [cid if x == pid else x for x in st.session_state.starter_ids] if is_st else [pid if x == cid else x for x in st.session_state.starter_ids]
-                    if st.session_state.cap_id == (pid if is_st else cid):
-                        st.session_state.cap_id = (cid if is_st else pid)
-                    if st.session_state.vc_id == (pid if is_st else cid):
-                        st.session_state.vc_id = (cid if is_st else pid)
-                    st.session_state.modal_pid = None
-                    st.session_state.modal_mode = None
-                    st.rerun()
-        else:
-            st.warning("Formation rule (min 3 DEF, 2 MID, 1 FWD) onujayi ei player-er jonno valid swap nei.")
-
-    # MODE 2: TRANSFER IN/OUT WITH ANY PLAYER
-    elif st.session_state.modal_mode == "tr":
-        max_bud = round(float(p_row['Price']) + st.session_state.bank_bal, 1)
-        st.write(f"**🔁 Transfer Out {p_row['web_name']} (Max Budget: £{max_bud}m):**")
-        rem_teams = df[df['id'].isin([x for x in st.session_state.squad_ids if x != pid])]['Team'].value_counts().to_dict()
-        ok_teams = [t for t in df['Team'].unique() if rem_teams.get(t, 0) < 3]
-        repl_df = df[(df['Pos'] == p_row['Pos']) & (~df['id'].isin(st.session_state.squad_ids)) & (df['Price'] <= max_bud) & (df['Team'].isin(ok_teams))].sort_values(by='xPts', ascending=False).copy()
-
-        if not repl_df.empty:
-            repl_df['Opt'] = repl_df['web_name'] + " (" + repl_df['Team'] + " • £" + repl_df['Price'].astype(str) + "m • " + repl_df['Plan_Fix'] + " • " + repl_df['xPts'].astype(str) + " pts)"
-            chosen = st.selectbox("Search & Select Replacement:", repl_df['Opt'].tolist())
-            if st.button("✅ Confirm Transfer", type="primary", use_container_width=True):
-                nr = repl_df[repl_df['Opt'] == chosen].iloc[0]
-                nid = int(nr['id'])
-                st.session_state.squad_ids = [nid if x == pid else x for x in st.session_state.squad_ids]
-                st.session_state.starter_ids = [nid if x == pid else x for x in st.session_state.starter_ids]
-                if st.session_state.cap_id == pid: st.session_state.cap_id = nid
-                if st.session_state.vc_id == pid: st.session_state.vc_id = nid
-                st.session_state.bank_bal = round(max_bud - float(nr['Price']), 1)
-                st.session_state.modal_pid = None
-                st.session_state.modal_mode = None
-                st.rerun()
-        else:
-            st.warning("Budget-er moddhe kono replacement player nei.")
 
 if nav_choice == "⚽ Pitch & AI":
     c1, c2, c3 = st.columns([2.2, 0.9, 1.1])
@@ -328,10 +318,8 @@ if nav_choice == "⚽ Pitch & AI":
         st.write(""); st.write("")
         enter_btn = st.button("Enter", type="primary", use_container_width=True)
     with c3:
-        ft_options = [0, 1, 2, 3, 4, 5]
-        default_ft_idx = st.session_state.free_transfers if st.session_state.free_transfers in ft_options else 0
-        free_transfers = st.selectbox("Free Transfers", ft_options, index=default_ft_idx)
-        st.session_state.free_transfers = free_transfers
+        st.markdown("<div style='font-size:13px;font-weight:600;margin-bottom:4px;'>Free Transfers</div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='ft-box'>{st.session_state.free_transfers}</div>", unsafe_allow_html=True)
 
     clean_id = team_id_input.strip()
     if enter_btn:
@@ -438,7 +426,6 @@ if nav_choice == "⚽ Pitch & AI":
             if st.button("Next GW ▶️", disabled=(active_plan_gw >= 38), use_container_width=True):
                 st.session_state.view_gw += 1; st.session_state.ai_suggestion = None; st.rerun()
 
-        # --- INTERACTIVE FULL-FIT PITCH (TAP PLAYER TO OPEN POPUP) ---
         squad_df = df[df['id'].isin(st.session_state.squad_ids)].copy()
         squad_df['Is_Starter'] = squad_df['id'].isin(st.session_state.starter_ids)
         starters, bench = squad_df[squad_df['Is_Starter']].copy(), squad_df[~squad_df['Is_Starter']].copy()
@@ -449,46 +436,58 @@ if nav_choice == "⚽ Pitch & AI":
         cap_xpts = starters.loc[starters['id'] == cap_id, 'xPts'].values[0] if cap_id in starters['id'].values else 0
         proj_pts = round(starters['xPts'].sum() + cap_xpts, 1)
 
-        st.markdown(f"<div style='text-align:center;font-size:13px;margin:4px 0;'>👆 Tap Any Player on Pitch &nbsp;•&nbsp; Projected: <b>{proj_pts} xPts</b> &nbsp;•&nbsp; Bank: <b>£{st.session_state.bank_bal:.1f}m</b></div>", unsafe_allow_html=True)
+        pitch_meta = {}
+        for _, p in squad_df.iterrows():
+            pid, is_st = int(p['id']), bool(p['Is_Starter'])
+            subs = []
+            for _, cand in (bench if is_st else starters).iterrows():
+                cid = int(cand['id'])
+                new_st = [cid if x == pid else x for x in st.session_state.starter_ids] if is_st else [pid if x == cid else x for x in st.session_state.starter_ids]
+                pc = df[df['id'].isin(new_st)]['Pos'].value_counts().to_dict()
+                if pc.get('GKP', 0) == 1 and pc.get('DEF', 0) >= 3 and pc.get('MID', 0) >= 2 and pc.get('FWD', 0) >= 1:
+                    subs.append({'id': cid, 'name': f"{cand['web_name']} ({cand['Pos']} • {cand['Team']})"})
 
-        def render_interactive_row(pos_df, prefix):
-            if pos_df.empty:
-                return
-            cols = st.columns(len(pos_df))
-            for idx, (_, p) in enumerate(pos_df.iterrows()):
-                pid = int(p['id'])
-                badge = " (C)" if pid == cap_id else (" (VC)" if pid == vc_id else "")
-                fdr_v = int(p['Plan_FDR'])
-                f_dot = "🟢" if fdr_v <= 2 else ("🟡" if fdr_v == 3 else "🔴")
-                f_bg = "#00ff87" if fdr_v <= 2 else ("#ffe659" if fdr_v == 3 else "#ff2882")
-                f_fg = "#000000" if fdr_v <= 3 else "#ffffff"
-                with cols[idx]:
-                    st.markdown(f"""
-                    <div style="background:rgba(255,255,255,0.97);color:#111;border-radius:7px;text-align:center;overflow:hidden;box-shadow:0 2px 5px rgba(0,0,0,0.4);margin-bottom:2px;">
-                        <div style="background:#37003c;color:#fff;font-size:9px;font-weight:700;padding:2px;">{p['Team']} £{p['Price']}</div>
-                        <div style="font-size:11px;font-weight:900;padding:3px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{p['web_name']}{badge}</div>
-                        <div style="background:{f_bg};color:{f_fg};font-size:9px;font-weight:800;padding:2px;">{p['Plan_Fix']}</div>
-                        <div style="background:#1a1a2e;color:#00ff87;font-size:10px;font-weight:900;padding:2px;">{p['xPts']} pts</div>
-                    </div>""", unsafe_allow_html=True)
-                    if st.button(f"{f_dot} {p['web_name']}", key=f"{prefix}_{pid}", use_container_width=True):
-                        st.session_state.modal_pid = pid
-                        st.session_state.modal_mode = None
-                        show_player_popup(pid)
+            max_bud = round(float(p['Price']) + st.session_state.bank_bal, 1)
+            rem_teams = df[df['id'].isin([x for x in st.session_state.squad_ids if x != pid])]['Team'].value_counts().to_dict()
+            ok_teams = [t for t in df['Team'].unique() if rem_teams.get(t, 0) < 3]
+            repls = df[(df['Pos'] == p['Pos']) & (~df['id'].isin(st.session_state.squad_ids)) & (df['Price'] <= max_bud) & (df['Team'].isin(ok_teams))].sort_values(by='xPts', ascending=False)
+            trs = [{'id': int(r['id']), 'name': f"{r['web_name']} ({r['Team']} • £{r['Price']}m • {r['Plan_Fix']} • {r['xPts']} pts)"} for _, r in repls.iterrows()]
+            pitch_meta[str(pid)] = {'id': pid, 'name': p['web_name'], 'info': f"{p['Pos']} • {p['Team']} • £{p['Price']}m • {p['Plan_Fix']} • {p['xPts']} xPts", 'is_starter': is_st, 'subs': subs, 'transfers': trs}
 
-        st.markdown("<div class='pitch-wrap'>", unsafe_allow_html=True)
-        render_interactive_row(starters[starters['Pos'] == 'GKP'], "gkp")
-        render_interactive_row(starters[starters['Pos'] == 'DEF'], "def")
-        render_interactive_row(starters[starters['Pos'] == 'MID'], "mid")
-        render_interactive_row(starters[starters['Pos'] == 'FWD'], "fwd")
-        st.markdown("</div>", unsafe_allow_html=True)
+        def to_cards(sub_df):
+            return [{'id': int(r['id']), 'team': r['Team'], 'price': float(r['Price']), 'name': r['web_name'], 'fix': r['Plan_Fix'], 'fdr': int(r['Plan_FDR']), 'xpts': float(r['xPts']), 'is_cap': int(r['id']) == cap_id, 'is_vc': int(r['id']) == vc_id} for _, r in sub_df.iterrows()]
 
-        st.markdown("<div class='bench-wrap'><div style='color:#a0a0b8;font-size:10px;font-weight:800;text-align:center;margin-bottom:4px;'>SUBSTITUTES (BENCH)</div>", unsafe_allow_html=True)
-        render_interactive_row(bench, "bn")
-        st.markdown("</div>", unsafe_allow_html=True)
+        payload = {'meta': pitch_meta, 'rows': {'GKP': to_cards(starters[starters['Pos'] == 'GKP']), 'DEF': to_cards(starters[starters['Pos'] == 'DEF']), 'MID': to_cards(starters[starters['Pos'] == 'MID']), 'FWD': to_cards(starters[starters['Pos'] == 'FWD']), 'BENCH': to_cards(bench)}}
 
-        # Keep modal open when Sub or Transfer button inside modal is clicked
-        if st.session_state.modal_pid is not None and st.session_state.modal_mode is not None:
-            show_player_popup(st.session_state.modal_pid)
+        st.markdown(f"<div style='text-align:center;font-size:13px;margin:4px 0;'>👆 Tap Any Player Card &nbsp;•&nbsp; Projected: <b>{proj_pts} xPts</b> &nbsp;•&nbsp; Bank: <b>£{st.session_state.bank_bal:.1f}m</b></div>", unsafe_allow_html=True)
+        pitch_event = interactive_pitch(payload=payload, key="fpl_pitch_widget")
+
+        if isinstance(pitch_event, str) and pitch_event != st.session_state.last_pitch_msg and ":" in pitch_event:
+            st.session_state.last_pitch_msg = pitch_event
+            parts = pitch_event.split(":")
+            act, pid, tid = parts[0], int(parts[1]), int(parts[2])
+            if act == "cap" and pid in st.session_state.starter_ids:
+                if st.session_state.vc_id == pid: st.session_state.vc_id = st.session_state.cap_id
+                st.session_state.cap_id = pid; st.rerun()
+            elif act == "vc" and pid in st.session_state.starter_ids:
+                if st.session_state.cap_id == pid: st.session_state.cap_id = st.session_state.vc_id
+                st.session_state.vc_id = pid; st.rerun()
+            elif act == "sub" and tid > 0:
+                is_s = pid in st.session_state.starter_ids
+                st.session_state.starter_ids = [tid if x == pid else x for x in st.session_state.starter_ids] if is_s else [pid if x == tid else x for x in st.session_state.starter_ids]
+                if st.session_state.cap_id == (pid if is_s else tid): st.session_state.cap_id = (tid if is_s else pid)
+                if st.session_state.vc_id == (pid if is_s else tid): st.session_state.vc_id = (tid if is_s else pid)
+                st.rerun()
+            elif act == "tr" and tid > 0:
+                old_p = float(df.loc[df['id'] == pid, 'Price'].values[0])
+                new_p = float(df.loc[df['id'] == tid, 'Price'].values[0])
+                if old_p + st.session_state.bank_bal >= new_p and tid not in st.session_state.squad_ids:
+                    st.session_state.squad_ids = [tid if x == pid else x for x in st.session_state.squad_ids]
+                    st.session_state.starter_ids = [tid if x == pid else x for x in st.session_state.starter_ids]
+                    if st.session_state.cap_id == pid: st.session_state.cap_id = tid
+                    if st.session_state.vc_id == pid: st.session_state.vc_id = tid
+                    st.session_state.bank_bal = round(st.session_state.bank_bal + old_p - new_p, 1)
+                st.rerun()
     else:
         st.info("💡 Uporer ghore tomar **FPL Team ID** bosiye sobuj **Enter** button chapo!")
 
@@ -498,33 +497,7 @@ elif nav_choice == "📋 All Players":
     db_df.rename(columns={'Plan_Fix': 'NextFix'}, inplace=True)
     players_json = json.dumps(db_df.to_dict(orient='records'))
     teams_options = "".join([f"<option value='{t}'>{t}</option>" for t in sorted(df['Team'].dropna().unique().tolist())])
-    components.html(f"""
-    <div style="font-family:sans-serif;color:#fff;">
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-bottom:10px;background:#1a1a2e;padding:10px;border-radius:10px;">
-            <div><label style="font-size:11px;color:#00ff87;font-weight:700;">🔍 SEARCH</label><input id="pSearch" type="text" placeholder="Type name..." oninput="filterTable()" style="width:100%;padding:8px;border-radius:6px;border:1px solid #444;background:#0f0f1a;color:#fff;font-size:13px;box-sizing:border-box;margin-top:3px;"></div>
-            <div><label style="font-size:11px;color:#00ff87;font-weight:700;">💰 MAX VALUE</label><select id="pPrice" onchange="filterTable()" style="width:100%;padding:8px;border-radius:6px;border:1px solid #444;background:#0f0f1a;color:#fff;font-size:13px;margin-top:3px;"><option value="16.0">All (Max → Min)</option><option value="13.0">≤ £13.0m</option><option value="10.5">≤ £10.5m</option><option value="9.0">≤ £9.0m</option><option value="8.0">≤ £8.0m</option><option value="7.0">≤ £7.0m</option><option value="6.0">≤ £6.0m</option><option value="5.5">≤ £5.5m</option><option value="5.0">≤ £5.0m</option><option value="4.5">≤ £4.5m</option></select></div>
-            <div><label style="font-size:11px;color:#00ff87;font-weight:700;">🏃 POS</label><select id="pPos" onchange="filterTable()" style="width:100%;padding:8px;border-radius:6px;border:1px solid #444;background:#0f0f1a;color:#fff;font-size:13px;margin-top:3px;"><option value="ALL">All</option><option value="GKP">GKP</option><option value="DEF">DEF</option><option value="MID">MID</option><option value="FWD">FWD</option></select></div>
-            <div><label style="font-size:11px;color:#00ff87;font-weight:700;">🛡️ TEAM</label><select id="pTeam" onchange="filterTable()" style="width:100%;padding:8px;border-radius:6px;border:1px solid #444;background:#0f0f1a;color:#fff;font-size:13px;margin-top:3px;"><option value="ALL">All</option>{teams_options}</select></div>
-        </div>
-        <div id="pCount" style="font-size:12px;color:#a0a0b8;margin-bottom:6px;"></div>
-        <div style="overflow-x:auto;max-height:550px;border-radius:10px;border:1px solid #333;">
-            <table style="width:100%;border-collapse:collapse;font-size:12px;text-align:center;background:#121220;">
-                <thead style="position:sticky;top:0;background:#37003c;color:#00ff87;"><tr><th style="padding:8px;text-align:left;">Player</th><th>Team</th><th>Pos</th><th>GW{active_plan_gw}</th><th style="color:#fff;">Price ▼</th><th>Own%</th><th>Pts</th><th>Form</th><th>xG/90</th><th>xA/90</th><th>CS%</th><th>xDefCon</th><th>xPts</th></tr></thead>
-                <tbody id="pBody"></tbody>
-            </table>
-        </div>
-    </div>
-    <script>
-        const ALL_PLAYERS = {players_json};
-        const bs = (v, h, m) => v >= h ? "background:#00ff87;color:#000;font-weight:800;" : (v >= m ? "background:#ffe659;color:#000;font-weight:700;" : "background:#ff2882;color:#fff;font-weight:700;");
-        function filterTable() {{
-            const q = document.getElementById("pSearch").value.toLowerCase().trim(), maxP = parseFloat(document.getElementById("pPrice").value), pos = document.getElementById("pPos").value, team = document.getElementById("pTeam").value;
-            const fl = ALL_PLAYERS.filter(p => p.Price <= maxP && (pos === "ALL" || p.Pos === pos) && (team === "ALL" || p.Team === team) && (!q || p.web_name.toLowerCase().includes(q) || p.Full_Name.toLowerCase().includes(q)));
-            document.getElementById("pCount").innerHTML = "Showing <b>" + fl.length + "</b> players";
-            document.getElementById("pBody").innerHTML = fl.map(p => `<tr style="border-bottom:1px solid #26263a;"><td style="padding:7px 6px;text-align:left;font-weight:700;">${{p.web_name}}</td><td>${{p.Team}}</td><td>${{p.Pos}}</td><td>${{p.NextFix}}</td><td style="font-weight:800;color:#00ff87;">£${{p.Price.toFixed(1)}}m</td><td>${{p['Own_%']}}%</td><td>${{p.total_points}}</td><td style="${{bs(p.Form,5,3)}}">${{p.Form.toFixed(1)}}</td><td style="${{bs(p.xG_90,0.35,0.15)}}">${{p.xG_90.toFixed(2)}}</td><td style="${{bs(p.xA_90,0.25,0.10)}}">${{p.xA_90.toFixed(2)}}</td><td style="${{bs(p['CS_%'],35,22)}}">${{p['CS_%'].toFixed(1)}}%</td><td>${{p.xDefCon.toFixed(2)}}</td><td style="font-weight:900;">${{p.xPts.toFixed(2)}}</td></tr>`).join("");
-        }}
-        filterTable();
-    </script>""", height=660)
+    components.html(f"""<div style="font-family:sans-serif;color:#fff;"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-bottom:10px;background:#1a1a2e;padding:10px;border-radius:10px;"><div><label style="font-size:11px;color:#00ff87;font-weight:700;">🔍 SEARCH</label><input id="pSearch" type="text" placeholder="Type name..." oninput="filterTable()" style="width:100%;padding:8px;border-radius:6px;border:1px solid #444;background:#0f0f1a;color:#fff;font-size:13px;box-sizing:border-box;margin-top:3px;"></div><div><label style="font-size:11px;color:#00ff87;font-weight:700;">💰 MAX VALUE</label><select id="pPrice" onchange="filterTable()" style="width:100%;padding:8px;border-radius:6px;border:1px solid #444;background:#0f0f1a;color:#fff;font-size:13px;margin-top:3px;"><option value="16.0">All (Max → Min)</option><option value="13.0">≤ £13.0m</option><option value="10.5">≤ £10.5m</option><option value="9.0">≤ £9.0m</option><option value="8.0">≤ £8.0m</option><option value="7.0">≤ £7.0m</option><option value="6.0">≤ £6.0m</option><option value="5.5">≤ £5.5m</option><option value="5.0">≤ £5.0m</option><option value="4.5">≤ £4.5m</option></select></div><div><label style="font-size:11px;color:#00ff87;font-weight:700;">🏃 POS</label><select id="pPos" onchange="filterTable()" style="width:100%;padding:8px;border-radius:6px;border:1px solid #444;background:#0f0f1a;color:#fff;font-size:13px;margin-top:3px;"><option value="ALL">All</option><option value="GKP">GKP</option><option value="DEF">DEF</option><option value="MID">MID</option><option value="FWD">FWD</option></select></div><div><label style="font-size:11px;color:#00ff87;font-weight:700;">🛡️ TEAM</label><select id="pTeam" onchange="filterTable()" style="width:100%;padding:8px;border-radius:6px;border:1px solid #444;background:#0f0f1a;color:#fff;font-size:13px;margin-top:3px;"><option value="ALL">All</option>{teams_options}</select></div></div><div id="pCount" style="font-size:12px;color:#a0a0b8;margin-bottom:6px;"></div><div style="overflow-x:auto;max-height:550px;border-radius:10px;border:1px solid #333;"><table style="width:100%;border-collapse:collapse;font-size:12px;text-align:center;background:#121220;"><thead style="position:sticky;top:0;background:#37003c;color:#00ff87;"><tr><th style="padding:8px;text-align:left;">Player</th><th>Team</th><th>Pos</th><th>GW{active_plan_gw}</th><th style="color:#fff;">Price ▼</th><th>Own%</th><th>Pts</th><th>Form</th><th>xG/90</th><th>xA/90</th><th>CS%</th><th>xDefCon</th><th>xPts</th></tr></thead><tbody id="pBody"></tbody></table></div></div><script>const ALL_PLAYERS={players_json};const bs=(v,h,m)=>v>=h?"background:#00ff87;color:#000;font-weight:800;":(v>=m?"background:#ffe659;color:#000;font-weight:700;":"background:#ff2882;color:#fff;font-weight:700;");function filterTable(){{const q=document.getElementById("pSearch").value.toLowerCase().trim(),maxP=parseFloat(document.getElementById("pPrice").value),pos=document.getElementById("pPos").value,team=document.getElementById("pTeam").value;const fl=ALL_PLAYERS.filter(p=>p.Price<=maxP&&(pos==="ALL"||p.Pos===pos)&&(team==="ALL"||p.Team===team)&&(!q||p.web_name.toLowerCase().includes(q)||p.Full_Name.toLowerCase().includes(q)));document.getElementById("pCount").innerHTML="Showing <b>"+fl.length+"</b> players";document.getElementById("pBody").innerHTML=fl.map(p=>`<tr style="border-bottom:1px solid #26263a;"><td style="padding:7px 6px;text-align:left;font-weight:700;">${{p.web_name}}</td><td>${{p.Team}}</td><td>${{p.Pos}}</td><td>${{p.NextFix}}</td><td style="font-weight:800;color:#00ff87;">£${{p.Price.toFixed(1)}}m</td><td>${{p['Own_%']}}%</td><td>${{p.total_points}}</td><td style="${{bs(p.Form,5,3)}}">${{p.Form.toFixed(1)}}</td><td style="${{bs(p.xG_90,0.35,0.15)}}">${{p.xG_90.toFixed(2)}}</td><td style="${{bs(p.xA_90,0.25,0.10)}}">${{p.xA_90.toFixed(2)}}</td><td style="${{bs(p['CS_%'],35,22)}}">${{p['CS_%'].toFixed(1)}}%</td><td>${{p.xDefCon.toFixed(2)}}</td><td style="font-weight:900;">${{p.xPts.toFixed(2)}}</td></tr>`).join("");}}filterTable();</script>""", height=660)
 
 elif nav_choice == "💰 Price Changes":
     st.subheader("💰 Live Price Rise & Fall Predictions")
