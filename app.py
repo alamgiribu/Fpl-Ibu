@@ -31,6 +31,11 @@ st.markdown("""
         background: #16213e; border: 1.5px solid #00ff87; padding: 12px 14px;
         border-radius: 10px; margin: 8px 0; color: #ffffff; font-size: 14px;
     }
+    .gw-banner {
+        background: #1a1a2e; border: 1px solid #37003c; border-radius: 10px;
+        padding: 7px 10px; text-align: center; font-weight: 900; font-size: 16px;
+        color: #00ff87; letter-spacing: 0.5px;
+    }
     div[data-testid="stRadio"] > div {
         display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: 100%;
     }
@@ -125,6 +130,21 @@ nav_choice = st.radio(
     label_visibility="collapsed"
 )
 
+# --- SESSION STATE ---
+for key, default in [
+    ('loaded_team_id', ''), ('squad_ids', []), ('starter_ids', []),
+    ('cap_id', None), ('vc_id', None), ('bank_bal', 0.0),
+    ('manager_info', None), ('ai_suggestion', None), ('view_gw', next_gw)
+]:
+    if key not in st.session_state:
+        st.session_state[key] = default
+
+if st.session_state.view_gw < next_gw:
+    st.session_state.view_gw = next_gw
+
+active_plan_gw = st.session_state.view_gw
+
+# --- PROCESS ALL PLAYERS METRICS FOR ACTIVE_PLAN_GW ---
 team_map = dict(zip(teams['id'], teams['short_name']))
 pos_map = {1: 'GKP', 2: 'DEF', 3: 'MID', 4: 'FWD'}
 
@@ -169,13 +189,14 @@ df['Price_Trend'] = np.where(df['Price_Delta'] >= 80, "🔥 High Rise",
                     np.where(df['Price_Delta'] <= -80, "❄️ High Fall",
                     np.where(df['Price_Delta'] <= -40, "📉 Falling", "➖ Stable"))))
 
+# Dynamic Fixture & xPts for active_plan_gw (GW 19, GW 20, GW 21...)
 upcoming = fixtures[fixtures['finished'] == False].copy()
-next_gw_mult, next_gw_opp = {}, {}
+target_gw_mult, target_gw_opp = {}, {}
 for _, t in teams.iterrows():
     tid = t['id']
-    gw_m = upcoming[(upcoming['event'] == next_gw) & ((upcoming['team_h'] == tid) | (upcoming['team_a'] == tid))]
+    gw_m = upcoming[(upcoming['event'] == active_plan_gw) & ((upcoming['team_h'] == tid) | (upcoming['team_a'] == tid))]
     if len(gw_m) == 0:
-        next_gw_mult[tid], next_gw_opp[tid] = 0.0, "BLANK"
+        target_gw_mult[tid], target_gw_opp[tid] = 0.0, "BLANK"
     else:
         mult, opps = 0.0, []
         for _, m in gw_m.iterrows():
@@ -184,24 +205,16 @@ for _, t in teams.iterrows():
             diff = m['team_h_difficulty'] if is_h else m['team_a_difficulty']
             mult += (1.35 - (diff * 0.12))
             opps.append(f"{opp}({'H' if is_h else 'A'})")
-        next_gw_mult[tid], next_gw_opp[tid] = mult, "/".join(opps)
+        target_gw_mult[tid], target_gw_opp[tid] = mult, "/".join(opps)
 
-df[f'GW{next_gw}'] = df['team'].map(next_gw_opp).fillna("-")
-df['GW_Mult'] = df['team'].map(next_gw_mult).fillna(1.0)
+df['Plan_Fix'] = df['team'].map(target_gw_opp).fillna("-")
+df['GW_Mult'] = df['team'].map(target_gw_mult).fillna(1.0)
 df['Avail'] = np.where(df['status'] == 'a', 1.0, np.where(df['status'] == 'd', 0.65, 0.0))
 
 goal_pts = df['Pos'].map({'GKP': 6, 'DEF': 6, 'MID': 5, 'FWD': 4})
 cs_pts = df['Pos'].map({'GKP': 4, 'DEF': 4, 'MID': 1, 'FWD': 0})
 base_xpts = 2.0 + (df['xG_90'] * goal_pts) + (df['xA_90'] * 3.0) + ((df['CS_%'] / 100.0) * cs_pts) + df['xDefCon'] + (df['Form'] * 0.15)
 df['xPts'] = (base_xpts * df['GW_Mult'] * df['Avail']).round(2)
-
-for key, default in [
-    ('loaded_team_id', ''), ('squad_ids', []), ('starter_ids', []),
-    ('cap_id', None), ('vc_id', None), ('bank_bal', 0.0),
-    ('manager_info', None), ('ai_suggestion', None)
-]:
-    if key not in st.session_state:
-        st.session_state[key] = default
 
 def load_user_squad(clean_id):
     fpl_base = "https://" + "fantasy" + "." + "premierleague" + "." + "com/api/"
@@ -267,6 +280,7 @@ def load_user_squad(clean_id):
     st.session_state.bank_bal = bank
     st.session_state.loaded_team_id = clean_id
     st.session_state.ai_suggestion = None
+    st.session_state.view_gw = next_gw
     st.session_state.manager_info = {
         'name': manager_name, 'overall_pts': overall_pts, 'overall_rank': overall_rank,
         'prev_rank': prev_rank, 'live_gw_pts': live_gw_pts, 'gw_rank': gw_rank,
@@ -377,7 +391,7 @@ if nav_choice == "⚽ Pitch & AI":
 
         b1, b2 = st.columns([1, 1])
         with b1:
-            if st.button("🤖 AI Transfer Suggest", use_container_width=True, type="primary"):
+            if st.button(f"🤖 AI Transfer Suggest (GW {active_plan_gw})", use_container_width=True, type="primary"):
                 df_opt = df.reset_index(drop=True).copy()
                 n = len(df_opt)
                 xpts = df_opt['xPts'].values
@@ -433,12 +447,12 @@ if nav_choice == "⚽ Pitch & AI":
         if st.session_state.ai_suggestion is not None:
             sug = st.session_state.ai_suggestion
             if len(sug['sold']) == 0:
-                st.success("✅ Underlying xG, CS%, DefCon & Fixture data onujayi tomar squad already optimal! Transfer save kora best.")
+                st.success(f"✅ Underlying xG, CS%, DefCon & GW {active_plan_gw} Fixture data onujayi tomar squad already optimal!")
             else:
-                st.markdown("<div class='ai-box'><b>🤖 AI Transfer Suggestion (Based on xG, xA, CS%, DefCon & FDR):</b><br><br>", unsafe_allow_html=True)
+                st.markdown(f"<div class='ai-box'><b>🤖 AI Transfer Suggestion for GW {active_plan_gw}:</b><br><br>", unsafe_allow_html=True)
                 for s_p, b_p in zip(sug['sold'], sug['bought']):
                     gain = round(b_p['xPts'] - s_p['xPts'], 2)
-                    st.write(f"❌ **SELL:** {s_p['web_name']} ({s_p['Team']}, £{s_p['Price']}m | xG:{s_p['xG_90']}, xPts:{s_p['xPts']}) ➡️ ✅ **BUY:** {b_p['web_name']} ({b_p['Team']}, £{b_p['Price']}m | xG:{b_p['xG_90']}, xPts:{b_p['xPts']}) | **+{gain} xPts**")
+                    st.write(f"❌ **SELL:** {s_p['web_name']} ({s_p['Team']}, £{s_p['Price']}m | {s_p['Plan_Fix']} | {s_p['xPts']} pts) ➡️ ✅ **BUY:** {b_p['web_name']} ({b_p['Team']}, £{b_p['Price']}m | {b_p['Plan_Fix']} | {b_p['xPts']} pts) | **+{gain} xPts**")
                 st.markdown("</div>", unsafe_allow_html=True)
 
                 c_yes, c_no = st.columns(2)
@@ -459,6 +473,21 @@ if nav_choice == "⚽ Pitch & AI":
                     if st.button("❌ Cancel", use_container_width=True):
                         st.session_state.ai_suggestion = None
                         st.rerun()
+
+        # --- GW SWITCHER BAR RIGHT ABOVE SQUAD PITCH (PREVIOUS GW | GW 19 | NEXT GW) ---
+        nav_l, nav_c, nav_r = st.columns([1.2, 2, 1.2])
+        with nav_l:
+            if st.button("◀️ Previous GW", disabled=(active_plan_gw <= next_gw), use_container_width=True):
+                st.session_state.view_gw -= 1
+                st.session_state.ai_suggestion = None
+                st.rerun()
+        with nav_c:
+            st.markdown(f"<div class='gw-banner'>🏟️ GW {active_plan_gw}</div>", unsafe_allow_html=True)
+        with nav_r:
+            if st.button("Next GW ▶️", disabled=(active_plan_gw >= 38), use_container_width=True):
+                st.session_state.view_gw += 1
+                st.session_state.ai_suggestion = None
+                st.rerun()
 
         # --- INTERACTIVE FULL-FIT PITCH (DIRECT TAP ON PLAYER CARD) ---
         squad_df = df[df['id'].isin(st.session_state.squad_ids)].copy()
@@ -496,14 +525,14 @@ if nav_choice == "⚽ Pitch & AI":
                 (df['Team'].isin(ok_teams))
             ].sort_values(by='xPts', ascending=False).head(30)
             tr_targets = [
-                {'id': int(r['id']), 'name': f"{r['web_name']} ({r['Team']} • £{r['Price']}m • {r[f'GW{next_gw}']} • {r['xPts']} pts)"}
+                {'id': int(r['id']), 'name': f"{r['web_name']} ({r['Team']} • £{r['Price']}m • {r['Plan_Fix']} • {r['xPts']} pts)"}
                 for _, r in repls.iterrows()
             ]
 
             pitch_players_meta[pid] = {
                 'id': pid,
                 'name': p['web_name'],
-                'info': f"{p['Pos']} • {p['Team']} • £{p['Price']}m • GW{next_gw}: {p[f'GW{next_gw}']}",
+                'info': f"{p['Pos']} • {p['Team']} • £{p['Price']}m • GW{active_plan_gw}: {p['Plan_Fix']}",
                 'is_starter': is_st,
                 'subs': sub_targets,
                 'transfers': tr_targets
@@ -522,10 +551,10 @@ if nav_choice == "⚽ Pitch & AI":
                     badge = "<span style='background:#ffe659;color:#000;padding:1px 4px;border-radius:3px;font-weight:900;font-size:9px;margin-left:2px;'>VC</span>"
 
                 cards += f"""
-                <div onclick="openPlayerModal({pid})" style="cursor:pointer; flex: 1 1 0; max-width: 19.2%; min-width: 56px; background: rgba(255,255,255,0.97); color: #111; border-radius: 7px; text-align: center; box-shadow: 0 2px 5px rgba(0,0,0,0.4); overflow: hidden; margin: 2px;">
+                <div onclick="openPlayerModal({pid})" style="cursor:pointer; flex: 1 1 0; max-width: 19.2%; min-width: 56px; background: rgba(255,255,255,0.97); color: #111; border-radius: 7px; text-align: center; box-shadow: 0 2px 5px rgba(0,0,0,0.4); overflow: hidden; margin: 2px; transition: transform 0.1s;">
                     <div style="background: #37003c; color: #00ff87; font-size: 9px; font-weight: 700; padding: 2px 1px; white-space: nowrap;">{p['Team']} £{p['Price']}</div>
                     <div style="font-size: 11px; font-weight: 800; padding: 3px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">{p['web_name']}{badge}</div>
-                    <div style="background: #e9ecef; font-size: 9px; font-weight: 700; color: #333; padding: 1px;">{p[f'GW{next_gw}']}</div>
+                    <div style="background: #e9ecef; font-size: 9px; font-weight: 700; color: #333; padding: 1px;">{p['Plan_Fix']}</div>
                     <div style="background: #00ff87; color: #000; font-size: 10px; font-weight: 900; padding: 2px;">{p['xPts']} pts</div>
                 </div>
                 """
@@ -537,7 +566,7 @@ if nav_choice == "⚽ Pitch & AI":
         fwd_html = render_clickable_row(starters[starters['Pos'] == 'FWD'])
         bench_html = render_clickable_row(bench)
 
-        st.markdown(f"**🏟️ Tap Any Player Card** &nbsp;|&nbsp; Projected: **{proj_pts} xPts** &nbsp;|&nbsp; Bank: **£{st.session_state.bank_bal:.1f}m**")
+        st.markdown(f"<div style='text-align:center; font-size:13px; margin:4px 0;'>👆 Tap Any Player Card &nbsp;|&nbsp; Projected: <b>{proj_pts} xPts</b> &nbsp;|&nbsp; Bank: <b>£{st.session_state.bank_bal:.1f}m</b></div>", unsafe_allow_html=True)
         components.html(f"""
         <div style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; width: 100%; box-sizing: border-box; position: relative;">
             <div style="background: linear-gradient(180deg, #1b7a3d 0%, #23964c 50%, #1b7a3d 100%); border: 2px solid rgba(255,255,255,0.45); border-radius: 12px; padding: 8px 3px; width: 100%; box-sizing: border-box;">
@@ -642,9 +671,9 @@ elif nav_choice == "📋 All Players":
     st.caption("🟢 Green = High | 🟡 Yellow = Average | 🔴 Red = Low (Sorted Highest Price to Lowest Price)")
 
     db_df = df.sort_values(by=['Price', 'xPts'], ascending=[False, False])[
-        ['web_name', 'Full_Name', 'Team', 'Pos', f'GW{next_gw}', 'Price', 'Own_%', 'total_points', 'Form', 'xG_90', 'xA_90', 'CS_%', 'DefCon_90', 'xDefCon', 'xPts']
+        ['web_name', 'Full_Name', 'Team', 'Pos', 'Plan_Fix', 'Price', 'Own_%', 'total_points', 'Form', 'xG_90', 'xA_90', 'CS_%', 'DefCon_90', 'xDefCon', 'xPts']
     ].copy()
-    db_df.rename(columns={f'GW{next_gw}': 'NextFix'}, inplace=True)
+    db_df.rename(columns={'Plan_Fix': 'NextFix'}, inplace=True)
     players_json = json.dumps(db_df.to_dict(orient='records'))
     teams_options = "".join([f"<option value='{t}'>{t}</option>" for t in sorted(df['Team'].dropna().unique().tolist())])
 
@@ -697,7 +726,7 @@ elif nav_choice == "📋 All Players":
                         <th style="padding: 9px 6px; text-align:left;">Player</th>
                         <th style="padding: 9px 5px;">Team</th>
                         <th style="padding: 9px 5px;">Pos</th>
-                        <th style="padding: 9px 5px;">GW{next_gw}</th>
+                        <th style="padding: 9px 5px;">GW{active_plan_gw}</th>
                         <th style="padding: 9px 5px; color:#ffffff;">Price ▼</th>
                         <th style="padding: 9px 5px;">Own%</th>
                         <th style="padding: 9px 5px;">Pts</th>
