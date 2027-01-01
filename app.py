@@ -19,8 +19,6 @@ st.markdown("""
     }
     .brand-title { font-size: 23px; font-weight: 900; color: #ffffff; letter-spacing: 0.5px; margin: 0; }
     .brand-title span { color: #00ff87; }
-
-    /* Green Enter Button */
     button[kind="primary"] {
         background-color: #00ff87 !important;
         color: #000000 !important;
@@ -31,7 +29,6 @@ st.markdown("""
         background-color: #00e077 !important;
         color: #000000 !important;
     }
-
     .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 8px 0; }
     .kpi-card {
         background: #1a1a2e; border-left: 4px solid #00ff87;
@@ -157,7 +154,6 @@ if st.session_state.view_gw < next_gw:
 
 active_plan_gw = st.session_state.view_gw
 
-# --- SOLIO / FPL REVIEW CALIBRATED xPts MODEL ---
 team_map = dict(zip(teams['id'], teams['short_name']))
 pos_map = {1: 'GKP', 2: 'DEF', 3: 'MID', 4: 'FWD'}
 
@@ -873,7 +869,5 @@ elif nav_choice == "🗓️ Fixtures":
         s = str(val)
         if "[1]" in s or "[2]" in s:
             return "background-color: #00ff87; color: #000000; font-weight: bold;"
-        elif "[3]" in s:
-            return "background-color: #ffe659; color: #000000; font-weight: bold;"
-        elif "[4]" in s or "[5]" in s or "BLANK" in s:
-            return "background-color: #ff2882; color: #ffffff;
+        if "[3]" in s:
+            return "background-color: #ffe659; color
