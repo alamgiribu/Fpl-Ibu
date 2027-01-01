@@ -24,8 +24,8 @@ div[data-testid="stRadio"] label{background:#1a1a2e;border:1px solid #333;border
 div[data-testid="stRadio"] label[data-checked="true"],div[data-testid="stRadio"] div[aria-checked="true"]{background:#37003c!important;border-color:#00ff87!important;color:#00ff87!important}
 </style>""", unsafe_allow_html=True)
 
-FPL_API = "https://premierleague.com"
-GH_MIRROR = "https://githubusercontent.com"
+FPL_API = "https://" + "fantasy." + "premierleague." + "com" + "/api/"
+GH_MIRROR = "https://" + "raw." + "githubusercontent." + "com" + "/vaastav/Fantasy-Premier-League/master/data/2026-27/"
 
 @st.cache_data(ttl=45)
 def load_live_fpl():
@@ -124,7 +124,6 @@ for col in num_cols:
 df['Own_%'] = pd.to_numeric(df['selected_by_percent'], errors='coerce').fillna(0.0).round(1)
 df['Form'] = df['form'].round(1)
 df['PPG'] = df['points_per_game'].round(1)
-
 played_gws = max(curr_gw, 1)
 df['90s'] = np.where(df['minutes'] >= 90, df['minutes'] / 90.0, 1.0)
 min_share = np.clip(df['minutes'] / (played_gws * 90.0), 0.0, 1.0)
@@ -155,6 +154,7 @@ df['xDefCon'] = np.where(
     np.where(df['Pos'].isin(['MID', 'FWD']), np.minimum(df['DefCon_90'] / 12.0, 1.0) * 1.4, 0.0)
 ).round(2)
 
+# Accurate Live FPL Price Change Delta & Probability Model
 df['GW_Net'] = (df['transfers_in_event'] - df['transfers_out_event']).astype(int)
 df['Total_In'] = df['transfers_in'].astype(int)
 df['Total_Out'] = df['transfers_out'].astype(int)
@@ -179,6 +179,7 @@ df['Price_Trend'] = np.where(
              np.where(adj_target_pct <= -95, "❄️ High Fall",
                       np.where(adj_target_pct <= -55, "📉 Falling", "➖ Stable")))
 )
+
 teams['att_str'] = (teams['strength_attack_home'] + teams['strength_attack_away']) / 2.0
 teams['def_str'] = (teams['strength_defence_home'] + teams['strength_defence_away']) / 2.0
 team_att_map = dict(zip(teams['id'], teams['att_str'] / teams['att_str'].mean()))
@@ -224,7 +225,6 @@ raw_xpts = (
 ) * df['xMins_Prob']
 form_anchor = (df['PPG'] * 0.6 + df['Form'] * 0.4) * df['xMins_Prob'] * df['Match_Cnt']
 df['xPts'] = np.where(df['Match_Cnt'] == 0, 0.0, (0.75 * raw_xpts + 0.25 * form_anchor)).round(2)
-
 def apply_transfer_cost(num_transfers):
     for _ in range(num_transfers):
         if st.session_state.free_transfers > 0:
@@ -737,10 +737,208 @@ elif nav_choice == "🔴 Live Score":
             stats_lines = []
             for st_item in (m.get('stats') or []):
                 id_key = st_item.get('identifier')
-                if id_key
-return "background-color:#ffe659;color:#000;font-weight:bold;"
-if " [4]" in s or " [5]" in s or "BLANK" in s:
-return "background-color:#ff2882;color:#fff;font-weight:bold;"
-return ""
-styled_fdr = fdr_df.style.map(color_fdr, subset=[f'GW{gw}' for gw in target_gws]).format({"Avg_FDR": "{:.2f}"})
-st.dataframe(styled_fdr, use_container_width=True, hide_index=True, height=740)
+                if id_key in ['goals_scored', 'assists', 'bonus', 'red_cards']:
+                    label = {'goals_scored': '⚽ Goals', 'assists': '🅰️ Assists', 'bonus': '⭐ Bonus', 'red_cards': '🟥 Red'}[id_key]
+                    h_list = [f"{el_name_map.get(x['element'], '')}({x['value']})" for x in st_item.get('h', [])]
+                    a_list = [f"{el_name_map.get(x['element'], '')}({x['value']})" for x in st_item.get('a', [])]
+                    if h_list or a_list:
+                        stats_lines.append(f"<b>{label}:</b> {', '.join(h_list + a_list)}")
+            stats_html = "<br>".join(stats_lines) if stats_lines else "<span style='color:#a0a0b8;'>Match stats will update after kickoff</span>"
+            st.markdown(f"""<div class="match-card"><div style="display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:900;"><span>{h_team} <span style="color:#00ff87;">{h_sc} - {a_sc}</span> {a_team}</span><span style="font-size:12px;color:#ffe659;">{status}</span></div><div style="font-size:12px;margin-top:6px;line-height:1.5;">{stats_html}</div></div>""", unsafe_allow_html=True)
+
+elif nav_choice == "🏆 Leagues":
+    st.subheader("🏆 Mini Leagues")
+    if not st.session_state.manager_info:
+        st.info("💡 Please go to the **⚽ Pitch & AI** tab and load your **FPL Team ID** first!")
+    else:
+        leagues = st.session_state.user_leagues
+        if not leagues:
+            st.warning("No Classic Mini Leagues found for your account.")
+        elif st.session_state.selected_league_id is None:
+            st.caption("Click on any league below to view full standings:")
+            for lg in leagues:
+                lg_id = lg['id']
+                lg_name = lg.get('name', 'League')
+                curr_r = lg.get('entry_rank', '-')
+                last_r = lg.get('entry_last_rank', curr_r)
+                if isinstance(curr_r, int) and isinstance(last_r, int):
+                    movement = "▲" if curr_r < last_r else ("▼" if curr_r > last_r else "➖")
+                else:
+                    movement = "➖"
+                btn_label = f"🏆 {lg_name}   |   Rank: {curr_r} ({movement})"
+                if st.button(btn_label, key=f"lg_btn_{lg_id}", use_container_width=True):
+                    st.session_state.selected_league_id = lg_id
+                    st.session_state.selected_league_name = lg_name
+                    st.rerun()
+        else:
+            top_l, top_r = st.columns([1.2, 3.8])
+            with top_l:
+                if st.button("⬅️ Back to All Leagues", use_container_width=True):
+                    st.session_state.selected_league_id = None
+                    st.session_state.selected_league_name = ''
+                    st.rerun()
+            with top_r:
+                st.markdown(f"### 🏆 {st.session_state.selected_league_name}")
+
+            try:
+                lg_res = requests.get(
+                    f"{FPL_API}leagues-classic/{st.session_state.selected_league_id}/standings/",
+                    headers={"User-Agent": "Mozilla/5.0"},
+                    timeout=10
+                ).json()
+                results = lg_res.get('standings', {}).get('results', [])
+                rows_lg = []
+                for r in results:
+                    rk = r.get('rank', 0)
+                    lrk = r.get('last_rank', rk)
+                    move = f"▲ +{lrk - rk}" if (isinstance(rk, int) and isinstance(lrk, int) and rk < lrk) else (f"▼ -{rk - lrk}" if (isinstance(rk, int) and isinstance(lrk, int) and rk > lrk) else "➖")
+                    rows_lg.append({
+                        'Rank': rk,
+                        'Move': move,
+                        'Team': r.get('entry_name'),
+                        'Manager': r.get('player_name'),
+                        'GW Pts': r.get('event_total'),
+                        'Total Pts': r.get('total')
+                    })
+                st.dataframe(pd.DataFrame(rows_lg), use_container_width=True, hide_index=True, height=620)
+            except Exception:
+                st.error("⚠️ Unable to load league standings right now. Please try again.")
+elif nav_choice == "📋 All Players":
+    st.subheader(f"📋 All {len(df)} FPL Players — Click Any Column Header to Sort (High ↔ Low)")
+    f1, f2, f3, f4 = st.columns([2, 1.2, 1, 1])
+    with f1:
+        q_name = st.text_input("🔍 Search Player", placeholder="Type player name...")
+    with f2:
+        max_val = st.selectbox("💰 Max Price", [16.0, 13.0, 10.5, 9.0, 8.0, 7.0, 6.0, 5.5, 5.0, 4.5], format_func=lambda x: "All Prices" if x == 16.0 else f"≤ £{x:.1f}m")
+    with f3:
+        pos_f = st.selectbox("🏃 Position", ["ALL", "GKP", "DEF", "MID", "FWD"])
+    with f4:
+        team_f = st.selectbox("🛡️ Team", ["ALL"] + sorted(df['Team'].dropna().unique().tolist()))
+
+    fl_df = df[df['Price'] <= max_val].copy()
+    if pos_f != "ALL":
+        fl_df = fl_df[fl_df['Pos'] == pos_f]
+    if team_f != "ALL":
+        fl_df = fl_df[fl_df['Team'] == team_f]
+    if q_name.strip():
+        q_low = q_name.strip().lower()
+        fl_df = fl_df[fl_df['web_name'].str.lower().str.contains(q_low, na=False) | fl_df['Full_Name'].str.lower().str.contains(q_low, na=False)]
+
+    show_df = fl_df.sort_values(by=['Price', 'xPts'], ascending=[False, False])[[
+        'web_name', 'Team', 'Pos', 'Plan_Fix', 'Price', 'Own_%', 'total_points',
+        'Form', 'xG_90', 'xA_90', 'CS_%', 'xDefCon', 'xPts'
+    ]].copy()
+    show_df.columns = ['Player', 'Team', 'Pos', f'GW{active_plan_gw}', 'Price', 'Own%', 'Pts', 'Form', 'xG/90', 'xA/90', 'CS%', 'xDefCon', 'xPts']
+    st.caption(f"Showing **{len(show_df)}** players • Tap any column header (Price, xG/90, xA/90, Pts, xPts, etc.) to toggle High → Low or Low → High.")
+    st.dataframe(
+        show_df,
+        use_container_width=True,
+        hide_index=True,
+        height=620,
+        column_config={
+            "Price": st.column_config.NumberColumn("Price", format="£%.1fm"),
+            "Own%": st.column_config.NumberColumn("Own%", format="%.1f%%"),
+            "Pts": st.column_config.NumberColumn("Pts", format="%d"),
+            "Form": st.column_config.NumberColumn("Form", format="%.1f"),
+            "xG/90": st.column_config.NumberColumn("xG/90", format="%.2f"),
+            "xA/90": st.column_config.NumberColumn("xA/90", format="%.2f"),
+            "CS%": st.column_config.NumberColumn("CS%", format="%.1f%%"),
+            "xDefCon": st.column_config.NumberColumn("xDefCon", format="%.2f"),
+            "xPts": st.column_config.NumberColumn("xPts", format="%.2f"),
+        }
+    )
+
+elif nav_choice == "💰 Price Changes":
+    st.subheader("💰 Live Price Change Predictions & Total Transfers")
+    st.caption("Click any column header to sort. Prob % reflects likelihood of tonight's price change based on live FPL net transfer momentum.")
+    c1, c2 = st.columns(2)
+    with c1:
+        st.write("🔥 **Top 20 Price Risers**")
+        risers = df.sort_values(by=['Target_Pct', 'GW_Net'], ascending=[False, False])[[
+            'web_name', 'Team', 'Price', 'Own_%', 'Total_In', 'Total_Out', 'GW_Net', 'Prob_%', 'Price_Trend'
+        ]].head(20).copy()
+        risers.columns = ['Player', 'Team', 'Price', 'Own%', 'Total In', 'Total Out', 'GW Net', 'Prob %', 'Status']
+        st.dataframe(
+            risers,
+            use_container_width=True,
+            hide_index=True,
+            height=580,
+            column_config={
+                "Price": st.column_config.NumberColumn("Price", format="£%.1fm"),
+                "Own%": st.column_config.NumberColumn("Own%", format="%.1f%%"),
+                "Total In": st.column_config.NumberColumn("Total In", format="%d"),
+                "Total Out": st.column_config.NumberColumn("Total Out", format="%d"),
+                "GW Net": st.column_config.NumberColumn("GW Net", format="%+d"),
+                "Prob %": st.column_config.NumberColumn("Prob %", format="%d%%"),
+            }
+        )
+    with c2:
+        st.write("❄️ **Top 20 Price Fallers**")
+        fallers = df.sort_values(by=['Target_Pct', 'GW_Net'], ascending=[True, True])[[
+            'web_name', 'Team', 'Price', 'Own_%', 'Total_In', 'Total_Out', 'GW_Net', 'Prob_%', 'Price_Trend'
+        ]].head(20).copy()
+        fallers.columns = ['Player', 'Team', 'Price', 'Own%', 'Total In', 'Total Out', 'GW Net', 'Prob %', 'Status']
+        st.dataframe(
+            fallers,
+            use_container_width=True,
+            hide_index=True,
+            height=580,
+            column_config={
+                "Price": st.column_config.NumberColumn("Price", format="£%.1fm"),
+                "Own%": st.column_config.NumberColumn("Own%", format="%.1f%%"),
+                "Total In": st.column_config.NumberColumn("Total In", format="%d"),
+                "Total Out": st.column_config.NumberColumn("Total Out", format="%d"),
+                "GW Net": st.column_config.NumberColumn("GW Net", format="%+d"),
+                "Prob %": st.column_config.NumberColumn("Prob %", format="%d%%"),
+            }
+        )
+elif nav_choice == "🗓️ Fixtures":
+    st.subheader(f"🗓️ Fixture Tracker (GW{next_gw} - GW{next_gw+4})")
+    fdr_filter = st.selectbox("Filter & Sort Fixtures", ["🟢 All Teams (Easy → Hard)", "🟢 Easy Run Only (Avg FDR ≤ 2.8)", "🟡 Medium Run Only (Avg FDR 2.81 - 3.3)", "🔴 Hard Run Only (Avg FDR > 3.3)", "🔴 All Teams (Hard → Easy)"])
+    target_gws = list(range(next_gw, next_gw + 5))
+    tracker_rows = []
+    for _, t in teams.iterrows():
+        tid, tname = t['id'], t['short_name']
+        row, tot_fdr, cnt = {'Team': tname}, 0, 0
+        for gw in target_gws:
+            m_list = upcoming[(upcoming['event'] == gw) & ((upcoming['team_h'] == tid) | (upcoming['team_a'] == tid))]
+            if len(m_list) == 0:
+                row[f'GW{gw}'] = "BLANK [5]"
+                tot_fdr += 5
+            else:
+                s = []
+                for _, m in m_list.iterrows():
+                    opp = team_map[m['team_a']] if m['team_h'] == tid else team_map[m['team_h']]
+                    ha = "H" if m['team_h'] == tid else "A"
+                    fdr = m['team_h_difficulty'] if m['team_h'] == tid else m['team_a_difficulty']
+                    s.append(f"{opp}({ha}) [{fdr}]")
+                    tot_fdr += fdr
+                    cnt += 1
+                row[f'GW{gw}'] = " / ".join(s)
+        row['Avg_FDR'] = round(tot_fdr / max(cnt, 1), 2)
+        tracker_rows.append(row)
+
+    fdr_df = pd.DataFrame(tracker_rows)
+    if "Easy Run Only" in fdr_filter:
+        fdr_df = fdr_df[fdr_df['Avg_FDR'] <= 2.80].sort_values(by='Avg_FDR')
+    elif "Medium Run Only" in fdr_filter:
+        fdr_df = fdr_df[(fdr_df['Avg_FDR'] > 2.80) & (fdr_df['Avg_FDR'] <= 3.30)].sort_values(by='Avg_FDR')
+    elif "Hard Run Only" in fdr_filter:
+        fdr_df = fdr_df[fdr_df['Avg_FDR'] > 3.30].sort_values(by='Avg_FDR', ascending=False)
+    elif "Hard → Easy" in fdr_filter:
+        fdr_df = fdr_df.sort_values(by='Avg_FDR', ascending=False)
+    else:
+        fdr_df = fdr_df.sort_values(by='Avg_FDR')
+
+    def color_fdr(val):
+        s = str(val)
+        if "[1]" in s or "[2]" in s:
+            return "background-color:#00ff87;color:#000;font-weight:bold;"
+        if "[3]" in s:
+            return "background-color:#ffe659;color:#000;font-weight:bold;"
+        if "[4]" in s or "[5]" in s or "BLANK" in s:
+            return "background-color:#ff2882;color:#fff;font-weight:bold;"
+        return ""
+
+    styled_fdr = fdr_df.style.map(color_fdr, subset=[f'GW{gw}' for gw in target_gws]).format({"Avg_FDR": "{:.2f}"})
+    st.dataframe(styled_fdr, use_container_width=True, hide_index=True, height=740)
