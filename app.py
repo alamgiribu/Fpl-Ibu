@@ -8,7 +8,6 @@ from scipy.optimize import milp, LinearConstraint, Bounds
 
 st.set_page_config(page_title="FPL-Ibu", page_icon="⚽", layout="wide")
 
-# --- CUSTOM STYLING (GREEN ENTER BUTTON, BOX TABS, FULL-FIT PITCH) ---
 st.markdown("""
 <style>
     .block-container { padding-top: 0.7rem; padding-bottom: 1.5rem; max-width: 1100px; }
@@ -21,7 +20,7 @@ st.markdown("""
     .brand-title { font-size: 23px; font-weight: 900; color: #ffffff; letter-spacing: 0.5px; margin: 0; }
     .brand-title span { color: #00ff87; }
 
-    /* Green Primary Enter Button */
+    /* Green Enter Button */
     button[kind="primary"] {
         background-color: #00ff87 !important;
         color: #000000 !important;
@@ -65,7 +64,6 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# --- 1. ALWAYS LIVE OFFICIAL FPL DATA ---
 @st.cache_data(ttl=60)
 def load_live_fpl():
     fpl_base = "https://" + "fantasy" + "." + "premierleague" + "." + "com/api/"
@@ -85,7 +83,6 @@ def load_live_fpl():
 
 players, teams, events, fixtures, data_source = load_live_fpl()
 
-# --- 2. DETECT NEXT GW, CURRENT GW & DEADLINE ---
 next_gw, curr_gw, deadline_iso, avg_gw_score = 19, 18, "", 50
 if not events.empty and 'is_next' in events.columns:
     next_ev = events[events['is_next'] == True]
@@ -104,7 +101,6 @@ else:
         next_gw = int(up_tmp['event'].min())
         curr_gw = max(next_gw - 1, 1)
 
-# --- HEADER BAR ("FPL-Ibu") + LIVE COUNTDOWN ---
 h1, h2 = st.columns([4, 1])
 with h1:
     st.markdown(f"""
@@ -147,12 +143,11 @@ nav_choice = st.radio(
     label_visibility="collapsed"
 )
 
-# --- SESSION STATE ---
 for key, default in [
     ('loaded_team_id', ''), ('squad_ids', []), ('starter_ids', []),
     ('cap_id', None), ('vc_id', None), ('bank_bal', 0.0),
     ('manager_info', None), ('ai_suggestion', None), ('view_gw', next_gw),
-    ('free_transfers', 0), ('active_player_id', None)
+    ('free_transfers', 0)
 ]:
     if key not in st.session_state:
         st.session_state[key] = default
@@ -162,7 +157,7 @@ if st.session_state.view_gw < next_gw:
 
 active_plan_gw = st.session_state.view_gw
 
-# --- 3. SOLIO / FPL REVIEW STYLE REALISTIC EXPECTED POINTS (xPts) ENGINE ---
+# --- SOLIO / FPL REVIEW CALIBRATED xPts MODEL ---
 team_map = dict(zip(teams['id'], teams['short_name']))
 pos_map = {1: 'GKP', 2: 'DEF', 3: 'MID', 4: 'FWD'}
 
@@ -181,19 +176,16 @@ df['Own_%'] = pd.to_numeric(df['selected_by_percent'], errors='coerce').fillna(0
 df['Form'] = df['form'].round(1)
 df['PPG'] = df['points_per_game'].round(1)
 
-# Per 90 Rates (Regressed towards mean for low-minute players like FPL Review/Solio)
 played_gws = max(curr_gw, 1)
 df['90s'] = np.where(df['minutes'] >= 90, df['minutes'] / 90.0, 1.0)
 min_share = np.clip(df['minutes'] / (played_gws * 90.0), 0.0, 1.0)
 
-# Expected Minutes Factor (xMins / 90)
 df['xMins_Prob'] = np.where(
     df['status'].isin(['i', 's', 'u', 'n']), 0.0,
     np.where(df['status'] == 'd', 0.55 * np.clip(min_share * 1.25, 0.2, 0.95),
              np.where(df['minutes'] < 90, 0.15, np.clip(min_share * 1.22, 0.35, 0.98)))
 )
 
-# Bayesian-smoothed xG/90 & xA/90 (prevents 1-game wonders from having unrealistic xPts)
 prior_90s = 4.0
 df['xG_90'] = np.where(df['minutes'] >= 45, df['expected_goals'] / df['90s'], 0.0).round(2)
 df['xA_90'] = np.where(df['minutes'] >= 45, df['expected_assists'] / df['90s'], 0.0).round(2)
@@ -215,7 +207,6 @@ df['xDefCon'] = np.where(
     np.where(df['Pos'].isin(['MID', 'FWD']), np.minimum(df['DefCon_90'] / 12.0, 1.0) * 1.4, 0.0)
 ).round(2)
 
-# Price Changes
 df['Net_Trans'] = (df['transfers_in_event'] - df['transfers_out_event']).astype(int)
 df['Price_Delta'] = ((df['Net_Trans'] / (np.maximum(df['Own_%'], 0.1) * 100000)) * 100).round(1)
 df['Price_Trend'] = np.where(df['Price_Delta'] >= 80, "🔥 High Rise",
@@ -223,7 +214,6 @@ df['Price_Trend'] = np.where(df['Price_Delta'] >= 80, "🔥 High Rise",
                     np.where(df['Price_Delta'] <= -80, "❄️ High Fall",
                     np.where(df['Price_Delta'] <= -40, "📉 Falling", "➖ Stable"))))
 
-# Team Attack & Defense Strength Multipliers for Opponent Adjustment
 teams['att_str'] = (teams['strength_attack_home'] + teams['strength_attack_away']) / 2.0
 teams['def_str'] = (teams['strength_defence_home'] + teams['strength_defence_away']) / 2.0
 avg_att = teams['att_str'].mean()
@@ -252,7 +242,6 @@ for _, t in teams.iterrows():
             opp = team_map[opp_id]
             fdr = int(m['team_h_difficulty'] if is_h else m['team_a_difficulty'])
             home_boost = 1.08 if is_h else 0.93
-            # Opponent defense weakness boosts attacking xG/xA; opponent attack weakness boosts CS%
             opp_def_factor = 1.0 / max(team_def_map.get(opp_id, 1.0), 0.75)
             opp_att_factor = 1.0 / max(team_att_map.get(opp_id, 1.0), 0.75)
             tot_att_m += home_boost * opp_def_factor
@@ -271,11 +260,9 @@ df['Att_Mult'] = df['team'].map(att_mult_map).fillna(1.0)
 df['CS_Mult'] = df['team'].map(cs_mult_map).fillna(1.0)
 df['Match_Cnt'] = df['team'].map(match_cnt_map).fillna(1)
 
-# Solio / FPL Review Calibrated xPts Model
 goal_pts = df['Pos'].map({'GKP': 6, 'DEF': 6, 'MID': 5, 'FWD': 4})
 cs_pts = df['Pos'].map({'GKP': 4, 'DEF': 4, 'MID': 1, 'FWD': 0})
 
-# Appearance pts (1.85 avg for regular starters) + xG + xA + Adjusted CS + xDefCon + xBonus
 app_pts = 1.85 * df['Match_Cnt']
 exp_goal_pts = (smooth_xg90 * goal_pts) * df['Att_Mult']
 exp_assist_pts = (smooth_xa90 * 3.0) * df['Att_Mult']
@@ -285,11 +272,9 @@ exp_bonus_pts = np.clip((smooth_xg90 * 1.4 + smooth_xa90 * 1.1 + adj_cs_prob * 0
 exp_defcon_pts = (df['xDefCon'] * 0.55) * df['Match_Cnt']
 
 raw_xpts = (app_pts + exp_goal_pts + exp_assist_pts + exp_cs_pts + exp_bonus_pts + exp_defcon_pts) * df['xMins_Prob']
-# Blend 75% Underlying Model + 25% Actual Form/PPG (just like FPL Review Massive Data)
 form_anchor = (df['PPG'] * 0.6 + df['Form'] * 0.4) * df['xMins_Prob'] * df['Match_Cnt']
 df['xPts'] = np.where(df['Match_Cnt'] == 0, 0.0, (0.75 * raw_xpts + 0.25 * form_anchor)).round(2)
 
-# --- 4. LOAD USER TEAM + AUTO CALCULATE FREE TRANSFERS ---
 def load_user_squad(clean_id):
     fpl_base = "https://" + "fantasy" + "." + "premierleague" + "." + "com/api/"
     headers = {"User-Agent": "Mozilla/5.0"}
@@ -313,7 +298,6 @@ def load_user_squad(clean_id):
     active_chip = picks_res.get('active_chip')
     fh_note = ""
 
-    # Free Hit Auto-Revert
     if active_chip == 'freehit' and loaded_gw < next_gw and loaded_gw > 1:
         prev_gw = loaded_gw - 1
         prev_r = requests.get(f"{fpl_base}entry/{int(clean_id)}/event/{prev_gw}/picks/", headers=headers, timeout=8)
@@ -329,7 +313,6 @@ def load_user_squad(clean_id):
         active_picks = raw_picks
         bank = picks_res['entry_history']['bank'] / 10.0
 
-    # Calculate Available Free Transfers from History + Live Rank
     live_gw_pts = gw_pts_summary
     prev_rank = overall_rank
     calc_ft = 1
@@ -340,7 +323,6 @@ def load_user_squad(clean_id):
         if len(past_gws) >= 2:
             prev_rank = past_gws[-2].get('overall_rank', overall_rank)
 
-        # Simulate official FPL Free Transfer rollover (max 5)
         ft = 1
         for g in past_gws:
             ev = g['event']
@@ -349,7 +331,6 @@ def load_user_squad(clean_id):
             tr_made = g.get('event_transfers', 0)
             chip = chips_used.get(ev)
             if chip in ['wildcard', 'freehit']:
-                # FT preserved across WC/FH in current rules
                 ft = min(ft + 1, 5)
             else:
                 ft = min(max(ft - tr_made, 0) + 1, 5)
@@ -374,7 +355,6 @@ def load_user_squad(clean_id):
     st.session_state.loaded_team_id = clean_id
     st.session_state.free_transfers = calc_ft
     st.session_state.ai_suggestion = None
-    st.session_state.active_player_id = None
     st.session_state.view_gw = next_gw
     st.session_state.manager_info = {
         'name': manager_name, 'overall_pts': overall_pts, 'overall_rank': overall_rank,
@@ -386,7 +366,6 @@ def load_user_squad(clean_id):
 # TAB 1: PITCH & ON-DEMAND AI TRANSFER
 # ==========================================
 if nav_choice == "⚽ Pitch & AI":
-    # TEAM ID BOX + GREEN "Enter" BUTTON + FREE TRANSFERS (DEFAULT 0)
     c1, c2, c3 = st.columns([2.2, 0.9, 1.1])
     with c1:
         team_id_input = st.text_input("Enter FPL Team ID", value="", placeholder="e.g. 116472")
@@ -442,7 +421,6 @@ if nav_choice == "⚽ Pitch & AI":
         </div>
         """, unsafe_allow_html=True)
 
-        # ON-DEMAND AI TRANSFER SUGGESTION
         b1, b2 = st.columns([1, 1])
         with b1:
             if st.button(f"🤖 AI Transfer Suggest (GW {active_plan_gw})", use_container_width=True, type="primary"):
@@ -529,7 +507,7 @@ if nav_choice == "⚽ Pitch & AI":
                         st.session_state.ai_suggestion = None
                         st.rerun()
 
-        # --- GW SWITCHER BAR ABOVE PITCH (PREVIOUS GW | GW 19 | NEXT GW) ---
+        # GW SWITCHER BAR
         nav_l, nav_c, nav_r = st.columns([1.2, 2, 1.2])
         with nav_l:
             if st.button("◀️ Previous GW", disabled=(active_plan_gw <= next_gw), use_container_width=True):
@@ -544,7 +522,7 @@ if nav_choice == "⚽ Pitch & AI":
                 st.session_state.ai_suggestion = None
                 st.rerun()
 
-        # --- FULL-FIT PITCH WITH FDR COLOR BADGES ---
+        # FULL-FIT PITCH WITH FDR COLOR BADGES
         squad_df = df[df['id'].isin(st.session_state.squad_ids)].copy()
         squad_df['Is_Starter'] = squad_df['id'].isin(st.session_state.starter_ids)
         starters = squad_df[squad_df['Is_Starter']].copy()
@@ -608,7 +586,7 @@ if nav_choice == "⚽ Pitch & AI":
         </div>
         """, height=445)
 
-        # --- 100% WORKING NATIVE PLAYER ACTIONS (SUBSTITUTE, CAPTAIN, VICE-CAP, TRANSFER) ---
+        # NATIVE PLAYER ACTIONS (SUBSTITUTE, CAPTAIN, VICE-CAP, TRANSFER)
         st.markdown("#### 👆 Select Player to Substitute, Captain, Vice-Cap or Transfer")
         squad_ordered = pd.concat([starters, bench])
         squad_ordered['Sel_Label'] = np.where(squad_ordered['Is_Starter'], "⭐ ", "🪑 ") + squad_ordered['web_name'] + " (" + squad_ordered['Pos'] + " - " + squad_ordered['Team'] + " • £" + squad_ordered['Price'].astype(str) + "m)"
@@ -633,7 +611,6 @@ if nav_choice == "⚽ Pitch & AI":
         with act_tab3:
             st.markdown(f"<div style='text-align:center;padding:6px;background:#1a1a2e;border-radius:8px;font-size:12px;font-weight:700;color:#00ff87;'>{sel_p['Plan_Fix']} • {sel_p['xPts']} xPts</div>", unsafe_allow_html=True)
 
-        # Reliable Substitute & Manual Transfer Controls
         sub_col, tr_col = st.columns(2)
         with sub_col:
             valid_subs = []
@@ -845,3 +822,58 @@ elif nav_choice == "🗓️ Fixtures":
     st.subheader(f"🗓️ Fixture Tracker (GW{next_gw} - GW{next_gw+4})")
     f_col1, f_col2 = st.columns([2, 1])
     with f_col1:
+        fdr_filter = st.selectbox(
+            "Filter & Sort Fixtures",
+            [
+                "🟢 All Teams (Easy → Hard)",
+                "🟢 Easy Run Only (Avg FDR ≤ 2.8)",
+                "🟡 Medium Run Only (Avg FDR 2.81 - 3.3)",
+                "🔴 Hard Run Only (Avg FDR > 3.3)",
+                "🔴 All Teams (Hard → Easy)"
+            ]
+        )
+    with f_col2:
+        st.markdown("<div style='padding-top:28px; font-size:12px;'>🟢 Easy | 🟡 Med | 🔴 Hard</div>", unsafe_allow_html=True)
+
+    target_gws = list(range(next_gw, next_gw + 5))
+    tracker_rows = []
+    for _, t in teams.iterrows():
+        tid, tname = t['id'], t['short_name']
+        row = {'Team': tname}
+        tot_fdr, cnt = 0, 0
+        for gw in target_gws:
+            m_list = upcoming[(upcoming['event'] == gw) & ((upcoming['team_h'] == tid) | (upcoming['team_a'] == tid))]
+            if len(m_list) == 0:
+                row[f'GW{gw}'] = "BLANK [5]"; tot_fdr += 5
+            else:
+                s = []
+                for _, m in m_list.iterrows():
+                    opp = team_map[m['team_a']] if m['team_h'] == tid else team_map[m['team_h']]
+                    ha = "H" if m['team_h'] == tid else "A"
+                    fdr = m['team_h_difficulty'] if m['team_h'] == tid else m['team_a_difficulty']
+                    s.append(f"{opp}({ha}) [{fdr}]"); tot_fdr += fdr; cnt += 1
+                row[f'GW{gw}'] = " / ".join(s)
+        row['Avg_FDR'] = round(tot_fdr / max(cnt, 1), 2)
+        tracker_rows.append(row)
+
+    fdr_df = pd.DataFrame(tracker_rows)
+
+    if "Easy Run Only" in fdr_filter:
+        fdr_df = fdr_df[fdr_df['Avg_FDR'] <= 2.80].sort_values(by='Avg_FDR', ascending=True)
+    elif "Medium Run Only" in fdr_filter:
+        fdr_df = fdr_df[(fdr_df['Avg_FDR'] > 2.80) & (fdr_df['Avg_FDR'] <= 3.30)].sort_values(by='Avg_FDR', ascending=True)
+    elif "Hard Run Only" in fdr_filter:
+        fdr_df = fdr_df[fdr_df['Avg_FDR'] > 3.30].sort_values(by='Avg_FDR', ascending=False)
+    elif "Hard → Easy" in fdr_filter:
+        fdr_df = fdr_df.sort_values(by='Avg_FDR', ascending=False)
+    else:
+        fdr_df = fdr_df.sort_values(by='Avg_FDR', ascending=True)
+
+    def color_fdr(val):
+        s = str(val)
+        if "[1]" in s or "[2]" in s:
+            return "background-color: #00ff87; color: #000000; font-weight: bold;"
+        elif "[3]" in s:
+            return "background-color: #ffe659; color: #000000; font-weight: bold;"
+        elif "[4]" in s or "[5]" in s or "BLANK" in s:
+            return "background-color: #ff2882; color: #ffffff;
