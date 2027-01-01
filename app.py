@@ -421,3 +421,111 @@ if nav_choice == "⚽ Pitch & AI":
                     apply_transfer_cost(1)
                 st.rerun()
     else: st.info("💡 Uporer ghore tomar **FPL Team ID** bosiye sobuj **Enter** button chapo!")
+elif nav_choice == "🔴 Live Score":
+    st.subheader(f"🔴 GW {curr_gw} Live Match Center & Bonus Points")
+    gw_fixtures = fixtures[fixtures['event'] == curr_gw].copy()
+    if gw_fixtures.empty: st.info(f"GW {curr_gw}-er kono match data ekhono pawa jayni.")
+    else:
+        el_name_map = dict(zip(df['id'], df['web_name']))
+        for _, m in gw_fixtures.iterrows():
+            h_team, a_team = team_map.get(m['team_h'], 'HOME'), team_map.get(m['team_a'], 'AWAY')
+            h_sc = int(m['team_h_score']) if pd.notna(m['team_h_score']) else "-"
+            a_sc = int(m['team_a_score']) if pd.notna(m['team_a_score']) else "-"
+            status = "✅ FT" if m.get('finished') else ("🔴 LIVE" if m.get('started') else f"🕒 {str(m.get('kickoff_time', ''))[:16].replace('T', ' ')}")
+            stats_lines = []
+            for st_item in (m.get('stats') or []):
+                id_key = st_item.get('identifier')
+                if id_key in ['goals_scored', 'assists', 'bonus', 'red_cards']:
+                    label = {'goals_scored': '⚽ Goals', 'assists': '🅰️ Assists', 'bonus': '⭐ Bonus', 'red_cards': '🟥 Red'}[id_key]
+                    h_list = [f"{el_name_map.get(x['element'], '')}({x['value']})" for x in st_item.get('h', [])]
+                    a_list = [f"{el_name_map.get(x['element'], '')}({x['value']})" for x in st_item.get('a', [])]
+                    if h_list or a_list: stats_lines.append(f"<b>{label}:</b> {', '.join(h_list + a_list)}")
+            stats_html = "<br>".join(stats_lines) if stats_lines else "<span style='color:#a0a0b8;'>Match stats kickoff-er por update hobe</span>"
+            st.markdown(f"""<div class="match-card"><div style="display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:900;"><span>{h_team} <span style="color:#00ff87;">{h_sc} - {a_sc}</span> {a_team}</span><span style="font-size:12px;color:#ffe659;">{status}</span></div><div style="font-size:12px;margin-top:6px;line-height:1.5;">{stats_html}</div></div>""", unsafe_allow_html=True)
+
+elif nav_choice == "🏆 Leagues":
+    st.subheader("🏆 Mini League Live Tracker")
+    if not st.session_state.manager_info: st.info("💡 Age **⚽ Pitch & AI** tab-e giye tomar **FPL Team ID** load koro!")
+    else:
+        leagues = st.session_state.user_leagues
+        if not leagues: st.warning("Tomar account-e kono Classic Mini League pawa jayni.")
+        else:
+            lg_map = {f"{l['name']} (Rank: {l.get('entry_rank', '-')})": l['id'] for l in leagues}
+            chosen_lg = st.selectbox("Select Mini League:", list(lg_map.keys()))
+            try:
+                lg_res = requests.get(f"{FPL_API}leagues-classic/{lg_map[chosen_lg]}/standings/", headers={"User-Agent": "Mozilla/5.0"}, timeout=10).json()
+                rows_lg = [{'Rank': r.get('rank'), 'Team': r.get('entry_name'), 'Manager': r.get('player_name'), 'GW Pts': r.get('event_total'), 'Total Pts': r.get('total')} for r in lg_res.get('standings', {}).get('results', [])[:30]]
+                st.dataframe(pd.DataFrame(rows_lg), use_container_width=True, hide_index=True, height=620)
+            except Exception: st.error("⚠️ League standings load korte somossa hocche.")
+
+elif nav_choice == "📋 All Players":
+    st.subheader(f"📋 All {len(df)} FPL Players — Value (Max to Min) & Live Search")
+    f1, f2, f3, f4 = st.columns([2, 1.2, 1, 1])
+    with f1: q_name = st.text_input("🔍 Search Player", placeholder="Type name...")
+    with f2: max_val = st.selectbox("💰 Max Price", [16.0, 13.0, 10.5, 9.0, 8.0, 7.0, 6.0, 5.5, 5.0, 4.5], format_func=lambda x: "All (Max → Min)" if x == 16.0 else f"≤ £{x:.1f}m")
+    with f3: pos_f = st.selectbox("🏃 Position", ["ALL", "GKP", "DEF", "MID", "FWD"])
+    with f4: team_f = st.selectbox("🛡️ Team", ["ALL"] + sorted(df['Team'].dropna().unique().tolist()))
+
+    fl_df = df[df['Price'] <= max_val].copy()
+    if pos_f != "ALL": fl_df = fl_df[fl_df['Pos'] == pos_f]
+    if team_f != "ALL": fl_df = fl_df[fl_df['Team'] == team_f]
+    if q_name.strip():
+        q_low = q_name.strip().lower()
+        fl_df = fl_df[fl_df['web_name'].str.lower().str.contains(q_low, na=False) | fl_df['Full_Name'].str.lower().str.contains(q_low, na=False)]
+
+    show_df = fl_df.sort_values(by=['Price', 'xPts'], ascending=[False, False])[['web_name', 'Team', 'Pos', 'Plan_Fix', 'Price', 'Own_%', 'total_points', 'Form', 'xG_90', 'xA_90', 'CS_%', 'xDefCon', 'xPts']].copy()
+    show_df.columns = ['Player', 'Team', 'Pos', f'GW{active_plan_gw}', 'Price', 'Own%', 'Pts', 'Form', 'xG/90', 'xA/90', 'CS%', 'xDefCon', 'xPts']
+    st.caption(f"Showing **{len(show_df)}** players")
+    st.dataframe(show_df, use_container_width=True, hide_index=True, height=620)
+
+elif nav_choice == "💰 Price Changes":
+    st.subheader("💰 Live Price Rise & Fall Predictions (with Probability %)")
+    c1, c2 = st.columns(2)
+    with c1:
+        st.write("🔥 **Top 15 Price Risers**")
+        risers = df.sort_values(by='Net_Trans', ascending=False)[['web_name', 'Team', 'Pos', 'Price', 'Own_%', 'Prob_%', 'Price_Trend']].head(15).copy()
+        risers['Prob_%'] = risers['Prob_%'].astype(str) + "%"
+        st.dataframe(risers, use_container_width=True, hide_index=True)
+    with c2:
+        st.write("❄️ **Top 15 Price Fallers**")
+        fallers = df.sort_values(by='Net_Trans', ascending=True)[['web_name', 'Team', 'Pos', 'Price', 'Own_%', 'Prob_%', 'Price_Trend']].head(15).copy()
+        fallers['Prob_%'] = fallers['Prob_%'].astype(str) + "%"
+        st.dataframe(fallers, use_container_width=True, hide_index=True)
+
+elif nav_choice == "🗓️ Fixtures":
+    st.subheader(f"🗓️ Fixture Tracker (GW{next_gw} - GW{next_gw+4})")
+    fdr_filter = st.selectbox("Filter & Sort Fixtures", ["🟢 All Teams (Easy → Hard)", "🟢 Easy Run Only (Avg FDR ≤ 2.8)", "🟡 Medium Run Only (Avg FDR 2.81 - 3.3)", "🔴 Hard Run Only (Avg FDR > 3.3)", "🔴 All Teams (Hard → Easy)"])
+    target_gws = list(range(next_gw, next_gw + 5))
+    tracker_rows = []
+    for _, t in teams.iterrows():
+        tid, tname = t['id'], t['short_name']
+        row, tot_fdr, cnt = {'Team': tname}, 0, 0
+        for gw in target_gws:
+            m_list = upcoming[(upcoming['event'] == gw) & ((upcoming['team_h'] == tid) | (upcoming['team_a'] == tid))]
+            if len(m_list) == 0: row[f'GW{gw}'] = "BLANK [5]"; tot_fdr += 5
+            else:
+                s = []
+                for _, m in m_list.iterrows():
+                    opp = team_map[m['team_a']] if m['team_h'] == tid else team_map[m['team_h']]
+                    ha = "H" if m['team_h'] == tid else "A"
+                    fdr = m['team_h_difficulty'] if m['team_h'] == tid else m['team_a_difficulty']
+                    s.append(f"{opp}({ha}) [{fdr}]"); tot_fdr += fdr; cnt += 1
+                row[f'GW{gw}'] = " / ".join(s)
+        row['Avg_FDR'] = round(tot_fdr / max(cnt, 1), 2); tracker_rows.append(row)
+
+    fdr_df = pd.DataFrame(tracker_rows)
+    if "Easy Run Only" in fdr_filter: fdr_df = fdr_df[fdr_df['Avg_FDR'] <= 2.80].sort_values(by='Avg_FDR')
+    elif "Medium Run Only" in fdr_filter: fdr_df = fdr_df[(fdr_df['Avg_FDR'] > 2.80) & (fdr_df['Avg_FDR'] <= 3.30)].sort_values(by='Avg_FDR')
+    elif "Hard Run Only" in fdr_filter: fdr_df = fdr_df[fdr_df['Avg_FDR'] > 3.30].sort_values(by='Avg_FDR', ascending=False)
+    elif "Hard → Easy" in fdr_filter: fdr_df = fdr_df.sort_values(by='Avg_FDR', ascending=False)
+    else: fdr_df = fdr_df.sort_values(by='Avg_FDR')
+
+    def color_fdr(val):
+        s = str(val)
+        if "[1]" in s or "[2]" in s: return "background-color:#00ff87;color:#000;font-weight:bold;"
+        if "[3]" in s: return "background-color:#ffe659;color:#000;font-weight:bold;"
+        if "[4]" in s or "[5]" in s or "BLANK" in s: return "background-color:#ff2882;color:#fff;font-weight:bold;"
+        return ""
+
+    styled_fdr = fdr_df.style.map(color_fdr, subset=[f'GW{gw}' for gw in target_gws]).format({"Avg_FDR": "{:.2f}"})
+    st.dataframe(styled_fdr, use_container_width=True, hide_index=True, height=740)
