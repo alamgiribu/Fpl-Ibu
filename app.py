@@ -738,3 +738,9 @@ elif nav_choice == "🔴 Live Score":
             for st_item in (m.get('stats') or []):
                 id_key = st_item.get('identifier')
                 if id_key
+return "background-color:#ffe659;color:#000;font-weight:bold;"
+if " [4]" in s or " [5]" in s or "BLANK" in s:
+return "background-color:#ff2882;color:#fff;font-weight:bold;"
+return ""
+styled_fdr = fdr_df.style.map(color_fdr, subset=[f'GW{gw}' for gw in target_gws]).format({"Avg_FDR": "{:.2f}"})
+st.dataframe(styled_fdr, use_container_width=True, hide_index=True, height=740)
