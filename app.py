@@ -23,7 +23,7 @@ div[data-testid="stRadio"] label{background:#1a1a2e;border:1px solid #333;border
 div[data-testid="stRadio"] label[data-checked="true"],div[data-testid="stRadio"] div[aria-checked="true"]{background:#37003c!important;border-color:#00ff87!important;color:#00ff87!important}
 </style>""", unsafe_allow_html=True)
 
-_COMP_DIR = "/tmp/fpl_ibu_pitch_v4"
+_COMP_DIR = "/tmp/fpl_ibu_pitch_v5"
 os.makedirs(_COMP_DIR, exist_ok=True)
 _PITCH_INDEX = os.path.join(_COMP_DIR, "index.html")
 
@@ -75,16 +75,17 @@ with open(_PITCH_INDEX, "w", encoding="utf-8") as f:
     f.write(_PITCH_HTML)
 interactive_pitch = components.declare_component("interactive_fpl_pitch", path=_COMP_DIR)
 
+FPL_API = "https://premierleague.com"
+
 @st.cache_data(ttl=60)
 def load_live_fpl():
-    fpl_base = "https://" + "premierleague.com"
     headers = {"User-Agent": "Mozilla/5.0", "Accept": "application/json", "Cache-Control": "no-cache"}
     try:
-        bs = requests.get(fpl_base + "bootstrap-static/", headers=headers, timeout=12).json()
-        fx = requests.get(fpl_base + "fixtures/", headers=headers, timeout=12).json()
+        bs = requests.get(FPL_API + "bootstrap-static/", headers=headers, timeout=12).json()
+        fx = requests.get(FPL_API + "fixtures/", headers=headers, timeout=12).json()
         return pd.DataFrame(bs['elements']), pd.DataFrame(bs['teams']), pd.DataFrame(bs['events']), pd.DataFrame(fx), "Live FPL Server"
     except Exception:
-        base_url = "https://" + "githubusercontent.com"
+        base_url = "https://githubusercontent.com"
         return pd.read_csv(base_url + "players_raw.csv"), pd.read_csv(base_url + "teams.csv"), pd.DataFrame(), pd.read_csv(base_url + "fixtures.csv"), "Backup Mirror"
 
 players, teams, events, fixtures, data_source = load_live_fpl()
@@ -174,22 +175,21 @@ form_anchor = (df['PPG'] * 0.6 + df['Form'] * 0.4) * df['xMins_Prob'] * df['Matc
 df['xPts'] = np.where(df['Match_Cnt'] == 0, 0.0, (0.75 * raw_xpts + 0.25 * form_anchor)).round(2)
 
 def load_user_squad(clean_id):
-    fpl_base = "https://" + "premierleague.com"
     headers = {"User-Agent": "Mozilla/5.0"}
-    entry_res = requests.get(f"{fpl_base}entry/{int(clean_id)}/", headers=headers, timeout=8).json()
+    entry_res = requests.get(f"{FPL_API}entry/{int(clean_id)}/", headers=headers, timeout=8).json()
     manager_name = f"{entry_res.get('name', 'Squad')} ({entry_res.get('player_first_name', '')} {entry_res.get('player_last_name', '')})"
     overall_pts, overall_rank = entry_res.get('summary_overall_points', 0), entry_res.get('summary_overall_rank', 0)
     gw_pts_summary, gw_rank = entry_res.get('summary_event_points', 0), entry_res.get('summary_event_rank', 0)
 
     loaded_gw, picks_res = curr_gw, None
     for try_gw in [next_gw, curr_gw]:
-        r = requests.get(f"{fpl_base}entry/{int(clean_id)}/event/{try_gw}/picks/", headers=headers, timeout=8)
+        r = requests.get(f"{FPL_API}entry/{int(clean_id)}/event/{try_gw}/picks/", headers=headers, timeout=8)
         if r.status_code == 200: picks_res, loaded_gw = r.json(), try_gw; break
 
     raw_picks, fh_note = picks_res['picks'], ""
     if picks_res.get('active_chip') == 'freehit' and loaded_gw < next_gw and loaded_gw > 1:
         prev_gw = loaded_gw - 1
-        prev_r = requests.get(f"{fpl_base}entry/{int(clean_id)}/event/{prev_gw}/picks/", headers=headers, timeout=8)
+        prev_r = requests.get(f"{FPL_API}entry/{int(clean_id)}/event/{prev_gw}/picks/", headers=headers, timeout=8)
         if prev_r.status_code == 200:
             prev_res = prev_r.json()
             active_picks, bank, fh_note = prev_res['picks'], prev_res['entry_history']['bank'] / 10.0, f"GW {prev_gw} Squad (GW {loaded_gw} FH Reverted)"
@@ -198,7 +198,7 @@ def load_user_squad(clean_id):
 
     live_gw_pts, prev_rank, calc_ft = gw_pts_summary, overall_rank, 1
     try:
-        hist_res = requests.get(f"{fpl_base}entry/{int(clean_id)}/history/", headers=headers, timeout=8).json()
+        hist_res = requests.get(f"{FPL_API}entry/{int(clean_id)}/history/", headers=headers, timeout=8).json()
         past_gws, chips_used = hist_res.get('current', []), {c['event']: c['name'] for c in hist_res.get('chips', [])}
         if len(past_gws) >= 2: prev_rank = past_gws[-2].get('overall_rank', overall_rank)
 
@@ -211,7 +211,7 @@ def load_user_squad(clean_id):
                 ft = min(max(ft - g.get('event_transfers', 0), 0) + 1, 5)
         calc_ft = ft
 
-        live_res = requests.get(f"{fpl_base}event/{loaded_gw}/live/", headers=headers, timeout=8).json()
+        live_res = requests.get(f"{FPL_API}event/{loaded_gw}/live/", headers=headers, timeout=8).json()
         live_pts_map = {el['id']: el['stats']['total_points'] for el in live_res['elements']}
         calc_live = sum(live_pts_map.get(p['element'], 0) * p['multiplier'] for p in raw_picks) - picks_res['entry_history'].get('event_transfers_cost', 0)
         if calc_live > 0 or loaded_gw == next_gw: live_gw_pts = calc_live
