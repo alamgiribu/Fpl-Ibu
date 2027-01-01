@@ -52,7 +52,6 @@ def load_live_fpl():
         )
 
 players, teams, events, fixtures, total_managers, data_source = load_live_fpl()
-
 next_gw, curr_gw, deadline_iso, avg_gw_score, is_gw_live = 19, 18, "", 50, False
 if not events.empty and 'is_next' in events.columns:
     next_ev, curr_ev = events[events['is_next'] == True], events[events['is_current'] == True]
@@ -156,21 +155,17 @@ df['xDefCon'] = np.where(
     np.where(df['Pos'].isin(['MID', 'FWD']), np.minimum(df['DefCon_90'] / 12.0, 1.0) * 1.4, 0.0)
 ).round(2)
 
-# Accurate Live FPL Price Change Delta & Probability Model
 df['GW_Net'] = (df['transfers_in_event'] - df['transfers_out_event']).astype(int)
 df['Total_In'] = df['transfers_in'].astype(int)
 df['Total_Out'] = df['transfers_out'].astype(int)
 df['Total_Net'] = (df['Total_In'] - df['Total_Out']).astype(int)
 
 active_owners = np.maximum((df['Own_%'] / 100.0) * total_managers, 15000.0)
-# FPL dynamic threshold adjusts based on ownership base & net event momentum
 rise_threshold = np.where(df['GW_Net'] >= 0, np.maximum(active_owners * 0.095, 38000.0), np.maximum(active_owners * 0.085, 34000.0))
 raw_target_pct = (df['GW_Net'] / rise_threshold) * 100.0
-# Adjust for players already risen/fallen in the current Gameweek
 event_shift = df['cost_change_event'] * 100.0
 adj_target_pct = raw_target_pct - event_shift
 df['Target_Pct'] = adj_target_pct.round(1)
-# Probability of tonight's price change (logistic curve centered near 100% target)
 abs_t = np.abs(adj_target_pct)
 prob_tonight = 100.0 / (1.0 + np.exp(-0.085 * (abs_t - 92.0)))
 df['Prob_%'] = np.where(
@@ -184,7 +179,6 @@ df['Price_Trend'] = np.where(
              np.where(adj_target_pct <= -95, "❄️ High Fall",
                       np.where(adj_target_pct <= -55, "📉 Falling", "➖ Stable")))
 )
-
 teams['att_str'] = (teams['strength_attack_home'] + teams['strength_attack_away']) / 2.0
 teams['def_str'] = (teams['strength_defence_home'] + teams['strength_defence_away']) / 2.0
 team_att_map = dict(zip(teams['id'], teams['att_str'] / teams['att_str'].mean()))
@@ -322,7 +316,6 @@ def load_user_squad(clean_id):
         'loaded_gw': loaded_gw, 'fh_note': fh_note
     }
 
-# Helper functions for Substitution & Transfer execution
 def execute_sub(pid, tid):
     if pid not in st.session_state.squad_ids or tid not in st.session_state.squad_ids or pid == tid:
         return False, "Invalid player selection."
@@ -381,8 +374,6 @@ def execute_transfer(pid, tid):
     st.session_state.bank_bal = round(st.session_state.bank_bal + old_p - new_p, 1)
     apply_transfer_cost(1)
     return True, f"Transferred {old_row['web_name']} out for {new_row['web_name']}!"
-
-# Handle query parameters from pitch modal clicks (reliable fallback for iframe navigation)
 qp = st.query_params
 if "act" in qp and "pid" in qp and st.session_state.squad_ids:
     act_str = f"{qp.get('act')}:{qp.get('pid')}:{qp.get('tid', '0')}:{qp.get('ts', '')}"
@@ -507,7 +498,6 @@ if nav_choice == "⚽ Pitch & AI":
                     if st.button("❌ Cancel", use_container_width=True):
                         st.session_state.ai_suggestion = None
                         st.rerun()
-
         nav_l, nav_c, nav_r = st.columns([1.2, 2, 1.2])
         with nav_l:
             if st.button("◀️ Previous GW", disabled=(active_plan_gw <= next_gw), use_container_width=True):
@@ -598,7 +588,6 @@ if nav_choice == "⚽ Pitch & AI":
         })
         st.markdown(f"<div style='text-align:center;font-size:13px;margin:4px 0;'>👆 Tap Any Player Card on the Pitch &nbsp;•&nbsp; Projected: <b>{proj_pts} xPts</b> &nbsp;•&nbsp; Bank: <b>£{st.session_state.bank_bal:.1f}m</b></div>", unsafe_allow_html=True)
 
-        # Pitch HTML with top-level navigation fallback so actions always execute reliably
         components.html(f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>
 body{{margin:0;padding:0;font-family:sans-serif;background:transparent}}
 .pitch{{background:linear-gradient(180deg,#1b7a3d,#23964c,#1b7a3d);border:2px solid rgba(255,255,255,.45);border-radius:12px;padding:8px 3px}}
@@ -658,7 +647,6 @@ function sendAct(a,tid){{
 }}
 </script></body></html>""", height=455)
 
-        # Native Streamlit Quick Squad Manager (Guaranteed 100% Working Sub, Transfer & Captaincy Controls)
         with st.expander("🛠️ Quick Squad Actions (Substitute, Transfer & Captaincy)", expanded=True):
             qa1, qa2 = st.columns(2)
             squad_df = df[df['id'].isin(st.session_state.squad_ids)].copy()
@@ -733,7 +721,6 @@ function sendAct(a,tid){{
                         st.rerun()
     else:
         st.info("💡 Enter your **FPL Team ID** in the box above and click the green **Enter** button to load your squad!")
-
 elif nav_choice == "🔴 Live Score":
     st.subheader(f"🔴 GW {curr_gw} Live Match Center & Bonus Points")
     gw_fixtures = fixtures[fixtures['event'] == curr_gw].copy()
@@ -750,35 +737,4 @@ elif nav_choice == "🔴 Live Score":
             stats_lines = []
             for st_item in (m.get('stats') or []):
                 id_key = st_item.get('identifier')
-                if id_key in ['goals_scored', 'assists', 'bonus', 'red_cards']:
-                    label = {'goals_scored': '⚽ Goals', 'assists': '🅰️ Assists', 'bonus': '⭐ Bonus', 'red_cards': '🟥 Red'}[id_key]
-                    h_list = [f"{el_name_map.get(x['element'], '')}({x['value']})" for x in st_item.get('h',
-tid else m['team_a_difficulty']
-s.append(f"{opp}({ha}) [{fdr}]")
-tot_fdr += fdr
-cnt += 1
-row[f'GW{gw}'] = " / ".join(s)
-row['Avg_FDR'] = round(tot_fdr / max(cnt, 1), 2)
-tracker_rows.append(row)
-fdr_df = pd.DataFrame(tracker_rows)
-if "Easy Run Only" in fdr_filter:
-fdr_df = fdr_df[fdr_df['Avg_FDR'] <= 2.80].sort_values(by='Avg_FDR')
-elif "Medium Run Only" in fdr_filter:
-fdr_df = fdr_df[(fdr_df['Avg_FDR'] > 2.80) & (fdr_df['Avg_FDR'] <= 3.30)].sort_values(by='Avg_FDR')
-elif "Hard Run Only" in fdr_filter:
-fdr_df = fdr_df[fdr_df['Avg_FDR'] > 3.30].sort_values(by='Avg_FDR', ascending=False)
-elif "Hard → Easy" in fdr_filter:
-fdr_df = fdr_df.sort_values(by='Avg_FDR', ascending=False)
-else:
-fdr_df = fdr_df.sort_values(by='Avg_FDR')
-def color_fdr(val):
-s = str(val)
-if " [1]" in s or " [2]" in s:
-return "background-color:#00ff87;color:#000;font-weight:bold;"
-if " [3]" in s:
-return "background-color:#ffe659;color:#000;font-weight:bold;"
-if " [4]" in s or " [5]" in s or "BLANK" in s:
-return "background-color:#ff2882;color:#fff;font-weight:bold;"
-return ""
-styled_fdr = fdr_df.style.map(color_fdr, subset=[f'GW{gw}' for gw in target_gws]).format({"Avg_FDR": "{:.2f}"})
-st.dataframe(styled_fdr, use_container_width=True, hide_index=True, height=740)
+                if id_key
