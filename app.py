@@ -164,10 +164,13 @@ def load_user_squad(clean_id):
         ft = 1
         for g in past_gws:
             ev = g['event']
-            if ev == 1: continue
-            if ev == 16: ft = 5
-            if chips_used.get(ev) not in ['wildcard', 'freehit']:
-                ft = min(max(ft - g.get('event_transfers', 0), 0) + 1, 5)
+            if ev == 1:
+                continue
+            # In 2026/27 there is no special GW16 FT allocation.
+            # WC/FH preserve banked FTs; the chip uses that GW's new FT.
+            if chips_used.get(ev) in ['wildcard', 'freehit']:
+                continue
+            ft = min(max(ft - int(g.get('event_transfers', 0) or 0), 0) + 1, 5)
         if entry_res.get('current_event', curr_gw) == next_gw and picks_res.get('active_chip') not in ['wildcard', 'freehit']:
             ft = max(ft - picks_res['entry_history'].get('event_transfers', 0), 0)
         calc_ft = ft
@@ -200,22 +203,43 @@ if "act" in qp and "pid" in qp and st.session_state.squad_ids:
         st.session_state.last_qp = act_str
         act, pid, tid = qp.get("act"), int(qp.get("pid", 0)), int(qp.get("tid", 0))
         st.query_params.clear()
-        if act == "cap" and pid in st.session_state.starter_ids:
+        if act == "cap" and pid in st.session_state.squad_ids:
             if st.session_state.vc_id == pid: st.session_state.vc_id = st.session_state.cap_id
             st.session_state.cap_id = pid; st.rerun()
-        elif act == "vc" and pid in st.session_state.starter_ids:
+        elif act == "vc" and pid in st.session_state.squad_ids:
             if st.session_state.cap_id == pid: st.session_state.cap_id = st.session_state.vc_id
             st.session_state.vc_id = pid; st.rerun()
-        elif act == "sub" and tid > 0:
-            if pid in st.session_state.bench_ids and tid in st.session_state.bench_ids:
-                i1, i2 = st.session_state.bench_ids.index(pid), st.session_state.bench_ids.index(tid)
-                st.session_state.bench_ids[i1], st.session_state.bench_ids[i2] = st.session_state.bench_ids[i2], st.session_state.bench_ids[i1]
+        elif act == "sub" and tid > 0 and pid in st.session_state.squad_ids and tid in st.session_state.squad_ids and pid != tid:
+            starters_now = st.session_state.starter_ids[:]
+            bench_now = st.session_state.bench_ids[:]
+            pid_is_starter, tid_is_starter = pid in starters_now, tid in starters_now
+
+            if pid_is_starter and tid_is_starter:
+                i1, i2 = starters_now.index(pid), starters_now.index(tid)
+                starters_now[i1], starters_now[i2] = starters_now[i2], starters_now[i1]
+            elif not pid_is_starter and not tid_is_starter:
+                i1, i2 = bench_now.index(pid), bench_now.index(tid)
+                bench_now[i1], bench_now[i2] = bench_now[i2], bench_now[i1]
             else:
-                is_s = pid in st.session_state.starter_ids
-                st.session_state.starter_ids = [tid if x == pid else x for x in st.session_state.starter_ids] if is_s else [pid if x == tid else x for x in st.session_state.starter_ids]
-                st.session_state.bench_ids = [pid if x == tid else x for x in st.session_state.bench_ids] if is_s else [tid if x == pid else x for x in st.session_state.bench_ids]
-                if st.session_state.cap_id == (pid if is_s else tid): st.session_state.cap_id = (tid if is_s else pid)
-                if st.session_state.vc_id == (pid if is_s else tid): st.session_state.vc_id = (tid if is_s else pid)
+                outgoing, incoming = (pid, tid) if pid_is_starter else (tid, pid)
+                starters_now = [incoming if x == outgoing else x for x in starters_now]
+                bench_now = [outgoing if x == incoming else x for x in bench_now]
+
+                # Keep a legal FPL formation: 1 GK, at least 3 DEF,
+                # at least 2 MID and at least 1 FWD.
+                pos_counts = df[df['id'].isin(starters_now)]['Pos'].value_counts().to_dict()
+                if not (pos_counts.get('GKP', 0) == 1 and pos_counts.get('DEF', 0) >= 3
+                        and pos_counts.get('MID', 0) >= 2 and pos_counts.get('FWD', 0) >= 1):
+                    st.query_params.clear()
+                    st.rerun()
+
+                if st.session_state.cap_id == outgoing:
+                    st.session_state.cap_id = incoming
+                if st.session_state.vc_id == outgoing:
+                    st.session_state.vc_id = incoming
+
+            st.session_state.starter_ids = starters_now
+            st.session_state.bench_ids = bench_now
             st.rerun()
         elif act == "tr" and tid > 0:
             old_p, new_p = float(df.loc[df['id'] == pid, 'Price'].values[0]), float(df.loc[df['id'] == tid, 'Price'].values[0])
@@ -329,17 +353,25 @@ if nav_choice == "⚽ Pitch & AI":
         for _, p in pd.concat([starters, bench]).iterrows():
             pid, is_st = int(p['id']), int(p['id']) in st.session_state.starter_ids
             subs = []
-            for _, cand in (bench if is_st else starters).iterrows():
+            for _, cand in pd.concat([starters, bench]).iterrows():
                 cid = int(cand['id'])
-                new_st = [cid if x == pid else x for x in st.session_state.starter_ids] if is_st else [pid if x == cid else x for x in st.session_state.starter_ids]
-                pc = df[df['id'].isin(new_st)]['Pos'].value_counts().to_dict()
-                if pc.get('GKP', 0) == 1 and pc.get('DEF', 0) >= 3 and pc.get('MID', 0) >= 2 and pc.get('FWD', 0) >= 1:
-                    subs.append({'id': cid, 'name': f"{cand['web_name']} ({cand['Pos']} • {cand['Team']})"})
-            if not is_st and p['Pos'] != 'GKP':
-                for _, bcand in bench.iterrows():
-                    bcid = int(bcand['id'])
-                    if bcid != pid and bcand['Pos'] != 'GKP':
-                        subs.append({'id': bcid, 'name': f"Bench Order ↔ {bcand['web_name']} ({bcand['Pos']})"})
+                if cid == pid:
+                    continue
+
+                if is_st and cid in st.session_state.starter_ids:
+                    # Reordering two starters leaves the formation unchanged.
+                    subs.append({'id': cid, 'name': f"Swap XI ↔ {cand['web_name']} ({cand['Pos']} • {cand['Team']})"})
+                elif (not is_st) and cid in st.session_state.bench_ids:
+                    # Reorder any two substitutes, including the goalkeeper.
+                    subs.append({'id': cid, 'name': f"Bench Order ↔ {cand['web_name']} ({cand['Pos']} • {cand['Team']})"})
+                else:
+                    new_st = ([cid if x == pid else x for x in st.session_state.starter_ids]
+                              if is_st else
+                              [pid if x == cid else x for x in st.session_state.starter_ids])
+                    pc = df[df['id'].isin(new_st)]['Pos'].value_counts().to_dict()
+                    if (pc.get('GKP', 0) == 1 and pc.get('DEF', 0) >= 3
+                            and pc.get('MID', 0) >= 2 and pc.get('FWD', 0) >= 1):
+                        subs.append({'id': cid, 'name': f"Swap ↔ {cand['web_name']} ({cand['Pos']} • {cand['Team']})"})
             max_bud = round(float(p['Price']) + st.session_state.bank_bal, 1)
             rem_teams = df[df['id'].isin([x for x in st.session_state.squad_ids if x != pid])]['Team'].value_counts().to_dict()
             ok_teams = [t for t in df['Team'].unique() if rem_teams.get(t, 0) < 3]
@@ -387,7 +419,7 @@ body{{margin:0;padding:0;font-family:sans-serif;background:transparent}}
 const PL={pitch_data};const PM=PL.meta,r=PL.rows;let curId=null;
 function rc(p){{const b=p.is_cap?'<span class="badge-c">C</span>':(p.is_vc?'<span class="badge-vc">VC</span>':''),bg=p.fdr<=2?'#00ff87':(p.fdr===3?'#ffe659':'#ff2882'),fg=p.fdr<=3?'#000':'#fff';return '<div class="card" onclick="openM('+p.id+')"><div class="c-top">'+p.team+' £'+p.price+'</div><div class="c-name">'+p.name+b+'</div><div class="c-fix" style="background:'+bg+';color:'+fg+';">'+p.fix+'</div><div class="c-pts">'+p.xpts+' xPts</div></div>';}}
 document.getElementById("root").innerHTML='<div class="pitch"><div class="row">'+r.GKP.map(rc).join("")+'</div><div class="row">'+r.DEF.map(rc).join("")+'</div><div class="row">'+r.MID.map(rc).join("")+'</div><div class="row">'+r.FWD.map(rc).join("")+'</div></div><div class="bench"><div style="color:#a0a0b8;font-size:10px;font-weight:800;text-align:center;margin-bottom:3px;">SUBSTITUTES (BENCH ORDER)</div><div class="row">'+r.BENCH.map(rc).join("")+'</div></div>';
-function openM(id){{curId=id;const p=PM[id];document.getElementById("mName").innerText=p.name;document.getElementById("mInfo").innerText=p.info;document.getElementById("listBox").style.display="none";document.getElementById("bCap").style.display=p.is_starter?"block":"none";document.getElementById("bVc").style.display=p.is_starter?"block":"none";document.getElementById("pModal").style.display="flex";}}
+function openM(id){{curId=id;const p=PM[id];document.getElementById("mName").innerText=p.name;document.getElementById("mInfo").innerText=p.info;document.getElementById("listBox").style.display="none";document.getElementById("bCap").style.display="block";document.getElementById("bVc").style.display="block";document.getElementById("pModal").style.display="flex";}}
 function closeM(){{document.getElementById("pModal").style.display="none";}}
 function showBox(m){{const box=document.getElementById("optList"),sr=document.getElementById("trSearch");document.getElementById("listBox").style.display="block";if(m==="sub"){{sr.style.display="none";box.innerHTML=PM[curId].subs.map(s=>'<button class="opt-btn" onclick="sendAct(\\'sub\\','+s.id+')">🔄 '+s.name+'</button>').join("")||"<div style='font-size:12px;color:#aaa;'>No valid swap</div>";}}else{{sr.style.display="block";sr.value="";filterTr();}}}}
 function filterTr(){{const q=document.getElementById("trSearch").value.toLowerCase(),trs=PM[curId].transfers.filter(t=>t.name.toLowerCase().includes(q)).slice(0,40);document.getElementById("optList").innerHTML=trs.map(t=>'<button class="opt-btn" onclick="sendAct(\\'tr\\','+t.id+')">✅ '+t.name+'</button>').join("")||"<div style='font-size:12px;color:#aaa;'>No player found</div>";}}
