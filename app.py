@@ -5,10 +5,17 @@ from scipy.optimize import milp, LinearConstraint, Bounds
 st.set_page_config(page_title="FPL-Ibu", page_icon="⚽", layout="wide")
 
 st.markdown("""<style>
-#MainMenu, footer, header, [data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"], .viewerBadge_container__1QSob, .styles_viewerBadge__1yB5_, div[class*="viewerBadge"], a[href*="streamlit.io"] {
+#MainMenu, footer, header,
+[data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"],
+[data-testid="manage-app-button"], .stAppDeployButton,
+[class*="viewerBadge"], [class*="StatusWidget"], [class*="profileContainer"],
+iframe[title="streamlit_badge"], a[href*="streamlit.io"] {
     display: none !important;
     visibility: hidden !important;
     opacity: 0 !important;
+    pointer-events: none !important;
+    width: 0 !important;
+    height: 0 !important;
 }
 .block-container{padding-top:.8rem!important;padding-bottom:1.5rem;max-width:1100px}
 .brand-bar{display:flex;justify-content:space-between;align-items:center;background:linear-gradient(135deg,#37003c,#5a0063);padding:12px 16px;border-radius:12px;margin-bottom:8px;border-bottom:3px solid #00ff87;box-shadow:0 4px 12px rgba(0,0,0,.25)}
@@ -30,6 +37,31 @@ div[data-testid="stRadio"] label p, div[data-testid="stRadio"] label span, div[d
 div[data-testid="stRadio"] label:has(input:checked), div[data-testid="stRadio"] label[data-checked="true"], div[data-testid="stRadio"] div[aria-checked="true"]{background:linear-gradient(135deg,#37003c,#63006c)!important;border:2px solid #00ff87!important;box-shadow:0 0 10px rgba(0,255,135,.35)!important}
 div[data-testid="stRadio"] label:has(input:checked) p, div[data-testid="stRadio"] label:has(input:checked) span{color:#00ff87!important}
 </style>""", unsafe_allow_html=True)
+
+components.html("""<script>
+function hideBadges() {
+  try {
+    const doc = window.parent.document;
+    const selectors = [
+      '[class*="viewerBadge"]',
+      '[class*="profileContainer"]',
+      '[data-testid="manage-app-button"]',
+      '[data-testid="stToolbar"]',
+      'a[href*="streamlit.io"]',
+      'footer'
+    ];
+    selectors.forEach(sel => {
+      doc.querySelectorAll(sel).forEach(el => {
+        el.style.setProperty('display', 'none', 'important');
+        el.style.setProperty('visibility', 'hidden', 'important');
+      });
+    });
+  } catch (e) {}
+}
+hideBadges();
+setInterval(hideBadges, 800);
+</script>""", height=0)
+
 
 
 FPL_API = "https://" + "fantasy." + "premierleague." + "com" + "/api/"
