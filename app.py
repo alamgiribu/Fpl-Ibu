@@ -1,4 +1,4 @@
-import os, json, requests, pandas as pd, numpy as np, streamlit as st
+import json, requests, pandas as pd, numpy as np, streamlit as st
 import streamlit.components.v1 as components
 from scipy.optimize import milp, LinearConstraint, Bounds
 
@@ -23,76 +23,6 @@ div[data-testid="stRadio"]>div{display:grid;grid-template-columns:repeat(3,1fr);
 div[data-testid="stRadio"] label{background:#1a1a2e;border:1px solid #333;border-radius:10px;padding:8px 4px;text-align:center;justify-content:center;font-weight:700;font-size:12px;cursor:pointer;margin:0!important}
 div[data-testid="stRadio"] label[data-checked="true"],div[data-testid="stRadio"] div[aria-checked="true"]{background:#37003c!important;border-color:#00ff87!important;color:#00ff87!important}
 </style>""", unsafe_allow_html=True)
-
-_COMP_DIR = "/tmp/fpl_ibu_pitch_v17"
-os.makedirs(_COMP_DIR, exist_ok=True)
-_PITCH_INDEX = os.path.join(_COMP_DIR, "index.html")
-
-_PITCH_HTML = """<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-body{margin:0;padding:0;font-family:sans-serif;background:transparent}
-.pitch{background:linear-gradient(180deg,#1b7a3d,#23964c,#1b7a3d);border:2px solid rgba(255,255,255,.45);border-radius:12px;padding:8px 3px}
-.bench{background:#1a1a2e;border-radius:10px;padding:6px 3px;margin-top:8px;border:1px solid #333}
-.row{display:flex;justify-content:center;align-items:stretch;width:100%;margin:5px 0}
-.card{cursor:pointer;flex:1 1 0;max-width:19.2%;min-width:55px;background:rgba(255,255,255,.97);color:#111;border-radius:7px;text-align:center;box-shadow:0 2px 5px rgba(0,0,0,.4);overflow:hidden;margin:2px;user-select:none}
-.c-top{background:#37003c;color:#fff;font-size:9px;font-weight:700;padding:2px 1px;white-space:nowrap}
-.c-name{font-size:11px;font-weight:800;padding:3px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.c-fix{font-size:9px;font-weight:800;padding:2px}
-.c-pts{background:#1a1a2e;color:#00ff87;font-size:10px;font-weight:900;padding:2px}
-.badge-c{background:#00ff87;color:#000;padding:1px 4px;border-radius:3px;font-weight:900;font-size:9px;margin-left:2px}
-.badge-vc{background:#ffe659;color:#000;padding:1px 4px;border-radius:3px;font-weight:900;font-size:9px;margin-left:2px}
-.modal-bg{display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.84);z-index:9999;justify-content:center;align-items:center;padding:10px;box-sizing:border-box}
-.modal-box{background:#1a1a2e;border:2px solid #00ff87;border-radius:14px;width:100%;max-width:340px;padding:14px;color:#fff}
-.btn-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.m-btn{padding:9px;border-radius:8px;font-weight:800;cursor:pointer;font-size:13px}
-.opt-btn{background:#121220;color:#fff;border:1px solid #444;padding:7px;border-radius:6px;text-align:left;font-size:12px;font-weight:700;cursor:pointer;width:100%}
-</style></head><body><div id="root"></div>
-<div id="pModal" class="modal-bg"><div class="modal-box">
-<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #333;padding-bottom:8px;margin-bottom:10px;">
-<div><div id="mName" style="font-size:17px;font-weight:900;color:#00ff87;"></div><div id="mInfo" style="font-size:11px;color:#a0a0b8;"></div></div>
-<button onclick="closeM()" style="background:#ff2882;color:#fff;border:none;border-radius:6px;padding:4px 10px;font-weight:800;cursor:pointer;">✕</button></div>
-<div class="btn-grid">
-<button onclick="showBox('sub')" class="m-btn" style="background:#37003c;color:#fff;border:1px solid #00ff87;">🔄 Substitute</button>
-<button onclick="showBox('tr')" class="m-btn" style="background:#37003c;color:#fff;border:1px solid #00ff87;">🔁 Transfer</button>
-<button id="bCap" onclick="sendAct('cap',0)" class="m-btn" style="background:#00ff87;color:#000;border:none;">©️ Captain</button>
-<button id="bVc" onclick="sendAct('vc',0)" class="m-btn" style="background:#ffe659;color:#000;border:none;">✌️ Vice-Cap</button></div>
-<div id="listBox" style="display:none;margin-top:10px;">
-<input id="trSearch" type="text" placeholder="Type player name..." oninput="filterTr()" style="display:none;width:100%;padding:7px;margin-bottom:6px;border-radius:6px;border:1px solid #00ff87;background:#0f0f1a;color:#fff;font-size:12px;box-sizing:border-box;">
-<div id="optList" style="display:flex;flex-direction:column;gap:5px;max-height:185px;overflow-y:auto;"></div></div></div></div>
-<script>
-let PM={},curId=null;
-function sendToStreamlit(t,d){window.parent.postMessage(Object.assign({isStreamlitMessage:true,type:t},d),"*");}
-function renderCard(p){
-  const b=p.is_cap?'<span class="badge-c">C</span>':(p.is_vc?'<span class="badge-vc">VC</span>':'');
-  const bg=p.fdr<=2?'#00ff87':(p.fdr===3?'#ffe659':'#ff2882');
-  const fg=p.fdr<=3?'#000':'#fff';
-  return '<div class="card" onclick="openM('+p.id+')"><div class="c-top">'+p.team+' £'+p.price+'</div><div class="c-name">'+p.name+b+'</div><div class="c-fix" style="background:'+bg+';color:'+fg+';">'+p.fix+'</div><div class="c-pts">'+p.xpts+' xPts</div></div>';
-}
-function renderPitch(pl){
-  PM=pl.meta;const r=pl.rows;
-  document.getElementById("root").innerHTML='<div class="pitch"><div class="row">'+r.GKP.map(renderCard).join("")+'</div><div class="row">'+r.DEF.map(renderCard).join("")+'</div><div class="row">'+r.MID.map(renderCard).join("")+'</div><div class="row">'+r.FWD.map(renderCard).join("")+'</div></div><div class="bench"><div style="color:#a0a0b8;font-size:10px;font-weight:800;text-align:center;margin-bottom:3px;">SUBSTITUTES (BENCH ORDER)</div><div class="row">'+r.BENCH.map(renderCard).join("")+'</div></div>';
-  sendToStreamlit("streamlit:setFrameHeight",{height:455});
-}
-function openM(id){curId=id;const p=PM[id];document.getElementById("mName").innerText=p.name;document.getElementById("mInfo").innerText=p.info;document.getElementById("listBox").style.display="none";document.getElementById("bCap").style.display=p.is_starter?"block":"none";document.getElementById("bVc").style.display=p.is_starter?"block":"none";document.getElementById("pModal").style.display="flex";}
-function closeM(){document.getElementById("pModal").style.display="none";}
-function showBox(m){
-  const box=document.getElementById("optList"),sr=document.getElementById("trSearch");
-  document.getElementById("listBox").style.display="block";
-  if(m==="sub"){sr.style.display="none";box.innerHTML=PM[curId].subs.map(s=>'<button class="opt-btn" onclick="sendAct(\'sub\','+s.id+')">🔄 '+s.name+'</button>').join("")||"<div style='font-size:12px;color:#aaa;'>No valid swap</div>";}
-  else{sr.style.display="block";sr.value="";filterTr();}
-}
-function filterTr(){
-  const q=document.getElementById("trSearch").value.toLowerCase();
-  const trs=PM[curId].transfers.filter(t=>t.name.toLowerCase().includes(q)).slice(0,40);
-  document.getElementById("optList").innerHTML=trs.map(t=>'<button class="opt-btn" onclick="sendAct(\'tr\','+t.id+')">✅ '+t.name+'</button>').join("")||"<div style='font-size:12px;color:#aaa;'>No player found</div>";
-}
-function sendAct(a,tid){closeM();sendToStreamlit("streamlit:setComponentValue",{value:a+":"+curId+":"+tid+":"+Date.now()});}
-window.addEventListener("message",function(e){if(e.data.type==="streamlit:render")renderPitch(e.data.args.payload);});
-sendToStreamlit("streamlit:componentReady",{apiVersion:1});
-</script></body></html>"""
-
-with open(_PITCH_INDEX, "w", encoding="utf-8") as f:
-    f.write(_PITCH_HTML)
-interactive_pitch = components.declare_component("interactive_fpl_pitch", path=_COMP_DIR)
 
 FPL_API = "https://" + "fantasy." + "premierleague." + "com" + "/api/"
 GH_MIRROR = "https://" + "raw." + "githubusercontent." + "com" + "/vaastav/Fantasy-Premier-League/master/data/2026-27/"
@@ -133,11 +63,12 @@ if deadline_iso:
 
 nav_choice = st.radio("Navigation", ["⚽ Pitch & AI", "🔴 Live Score", "🏆 Leagues", "📋 All Players", "💰 Price Changes", "🗓️ Fixtures"], horizontal=True, label_visibility="collapsed")
 
-for k, v in [('loaded_team_id', ''), ('squad_ids', []), ('starter_ids', []), ('bench_ids', []), ('cap_id', None), ('vc_id', None), ('bank_bal', 0.0), ('manager_info', None), ('ai_suggestion', None), ('view_gw', next_gw), ('free_transfers', 0), ('orig_ft', 0), ('transfer_hit', 0), ('last_pitch_msg', ''), ('user_leagues', [])]:
+for k, v in [('loaded_team_id', ''), ('squad_ids', []), ('starter_ids', []), ('bench_ids', []), ('cap_id', None), ('vc_id', None), ('bank_bal', 0.0), ('manager_info', None), ('ai_suggestion', None), ('view_gw', next_gw), ('free_transfers', 0), ('orig_ft', 0), ('transfer_hit', 0), ('user_leagues', [])]:
     if k not in st.session_state: st.session_state[k] = v
 
 if st.session_state.view_gw < next_gw: st.session_state.view_gw = next_gw
 active_plan_gw = st.session_state.view_gw
+
 team_map = dict(zip(teams['id'], teams['short_name']))
 pos_map = {1: 'GKP', 2: 'DEF', 3: 'MID', 4: 'FWD'}
 df = players.copy()
@@ -164,7 +95,6 @@ df['Net_Trans'] = (df['transfers_in_event'] - df['transfers_out_event']).astype(
 df['Price_Delta'] = ((df['Net_Trans'] / (np.maximum(df['Own_%'], 0.1) * 100000)) * 100).round(1)
 df['Prob_%'] = np.clip(np.abs(df['Price_Delta']), 1.0, 99.0).round(0).astype(int)
 df['Price_Trend'] = np.where(df['Price_Delta'] >= 80, "🔥 High Rise", np.where(df['Price_Delta'] >= 40, "📈 Rising", np.where(df['Price_Delta'] <= -80, "❄️ High Fall", np.where(df['Price_Delta'] <= -40, "📉 Falling", "➖ Stable"))))
-
 teams['att_str'] = (teams['strength_attack_home'] + teams['strength_attack_away']) / 2.0
 teams['def_str'] = (teams['strength_defence_home'] + teams['strength_defence_away']) / 2.0
 team_att_map = dict(zip(teams['id'], teams['att_str'] / teams['att_str'].mean()))
@@ -260,9 +190,83 @@ def load_user_squad(clean_id):
     st.session_state.vc_id = vc_list[0] if vc_list else st.session_state.starter_ids[1]
     st.session_state.bank_bal, st.session_state.loaded_team_id = bank, clean_id
     st.session_state.free_transfers, st.session_state.orig_ft, st.session_state.transfer_hit = calc_ft, calc_ft, 0
-    st.session_state.ai_suggestion, st.session_state.view_gw, st.session_state.last_pitch_msg = None, next_gw, ''
+    st.session_state.ai_suggestion, st.session_state.view_gw = None, next_gw
     st.session_state.user_leagues = classic_leagues
     st.session_state.manager_info = {'name': manager_name, 'overall_pts': overall_pts, 'overall_rank': overall_rank, 'prev_rank': prev_rank, 'live_gw_pts': live_gw_pts, 'gw_rank': gw_rank, 'loaded_gw': loaded_gw, 'fh_note': fh_note}
+@st.dialog("⚽ Player Actions")
+def player_modal(pid):
+    p = df[df['id'] == pid].iloc[0]
+    is_st = pid in st.session_state.starter_ids
+    st.markdown(f"### {p['web_name']} ({p['Pos']} • {p['Team']})")
+    st.caption(f"Price: **£{p['Price']}m** | Fix: **{p['Plan_Fix']}** | Projected: **{p['xPts']} xPts**")
+
+    if is_st:
+        c1, c2 = st.columns(2)
+        with c1:
+            if st.button("©️ Make Captain", use_container_width=True, type="primary"):
+                if st.session_state.vc_id == pid: st.session_state.vc_id = st.session_state.cap_id
+                st.session_state.cap_id = pid; st.rerun()
+        with c2:
+            if st.button("✌️ Make Vice-Cap", use_container_width=True):
+                if st.session_state.cap_id == pid: st.session_state.cap_id = st.session_state.vc_id
+                st.session_state.vc_id = pid; st.rerun()
+
+    st.markdown("---")
+    st.write("🔄 **Substitute / Bench Order:**")
+    subs = []
+    other_pool = st.session_state.bench_ids if is_st else st.session_state.starter_ids
+    for cid in other_pool:
+        new_st = [cid if x == pid else x for x in st.session_state.starter_ids] if is_st else [pid if x == cid else x for x in st.session_state.starter_ids]
+        pc = df[df['id'].isin(new_st)]['Pos'].value_counts().to_dict()
+        if pc.get('GKP', 0) == 1 and pc.get('DEF', 0) >= 3 and pc.get('MID', 0) >= 2 and pc.get('FWD', 0) >= 1:
+            cp = df[df['id'] == cid].iloc[0]
+            subs.append((cid, f"🔄 Swap with {cp['web_name']} ({cp['Pos']} • {cp['Team']} • {cp['xPts']} xPts)"))
+    if not is_st and p['Pos'] != 'GKP':
+        for bcid in st.session_state.bench_ids:
+            if bcid != pid:
+                bp = df[df['id'] == bcid].iloc[0]
+                if bp['Pos'] != 'GKP':
+                    subs.append((bcid, f"↕️ Bench Order ↔ {bp['web_name']} ({bp['Pos']})"))
+
+    if subs:
+        sub_lbls = [s[1] for s in subs]
+        sel_sub = st.selectbox("Choose Swap:", sub_lbls, label_visibility="collapsed")
+        if st.button("Confirm Swap", use_container_width=True):
+            tid = subs[sub_lbls.index(sel_sub)][0]
+            if pid in st.session_state.bench_ids and tid in st.session_state.bench_ids:
+                i1, i2 = st.session_state.bench_ids.index(pid), st.session_state.bench_ids.index(tid)
+                st.session_state.bench_ids[i1], st.session_state.bench_ids[i2] = st.session_state.bench_ids[i2], st.session_state.bench_ids[i1]
+            else:
+                st.session_state.starter_ids = [tid if x == pid else x for x in st.session_state.starter_ids] if is_st else [pid if x == tid else x for x in st.session_state.starter_ids]
+                st.session_state.bench_ids = [pid if x == tid else x for x in st.session_state.bench_ids] if is_st else [tid if x == pid else x for x in st.session_state.bench_ids]
+                if st.session_state.cap_id == (pid if is_st else tid): st.session_state.cap_id = (tid if is_st else pid)
+                if st.session_state.vc_id == (pid if is_st else tid): st.session_state.vc_id = (tid if is_st else pid)
+            st.rerun()
+    else:
+        st.caption("No valid formation swap available.")
+
+    st.markdown("---")
+    st.write("🔁 **Transfer Out (Buy Replacement):**")
+    max_bud = round(float(p['Price']) + st.session_state.bank_bal, 1)
+    rem_teams = df[df['id'].isin([x for x in st.session_state.squad_ids if x != pid])]['Team'].value_counts().to_dict()
+    ok_teams = [t for t in df['Team'].unique() if rem_teams.get(t, 0) < 3]
+    repls = df[(df['Pos'] == p['Pos']) & (~df['id'].isin(st.session_state.squad_ids)) & (df['Price'] <= max_bud) & (df['Team'].isin(ok_teams))].sort_values(by='xPts', ascending=False)
+    if not repls.empty:
+        tr_opts = [f"{r['web_name']} ({r['Team']} • £{r['Price']}m • {r['Plan_Fix']} • {r['xPts']} xPts)" for _, r in repls.iterrows()]
+        tr_ids = repls['id'].tolist()
+        sel_tr = st.selectbox(f"Max Budget £{max_bud}m:", tr_opts)
+        if st.button("✅ Confirm Transfer", use_container_width=True, type="primary"):
+            tid = int(tr_ids[tr_opts.index(sel_tr)])
+            old_p, new_p = float(p['Price']), float(df.loc[df['id'] == tid, 'Price'].values[0])
+            st.session_state.squad_ids = [tid if x == pid else x for x in st.session_state.squad_ids]
+            st.session_state.starter_ids = [tid if x == pid else x for x in st.session_state.starter_ids]
+            st.session_state.bench_ids = [tid if x == pid else x for x in st.session_state.bench_ids]
+            if st.session_state.cap_id == pid: st.session_state.cap_id = tid
+            if st.session_state.vc_id == pid: st.session_state.vc_id = tid
+            st.session_state.bank_bal = round(st.session_state.bank_bal + old_p - new_p, 1)
+            apply_transfer_cost(1)
+            st.rerun()
+
 if nav_choice == "⚽ Pitch & AI":
     c1, c2, c3 = st.columns([2.1, 0.85, 1.25])
     with c1: team_id_input = st.text_input("Enter FPL Team ID", value="", placeholder="e.g. 116472")
@@ -342,7 +346,6 @@ if nav_choice == "⚽ Pitch & AI":
                         st.session_state.ai_suggestion = None; st.rerun()
                 with cn:
                     if st.button("❌ Cancel", use_container_width=True): st.session_state.ai_suggestion = None; st.rerun()
-
         nav_l, nav_c, nav_r = st.columns([1.2, 2, 1.2])
         with nav_l:
             if st.button("◀️ Previous GW", disabled=(active_plan_gw <= next_gw), use_container_width=True): st.session_state.view_gw -= 1; st.session_state.ai_suggestion = None; st.rerun()
@@ -360,67 +363,31 @@ if nav_choice == "⚽ Pitch & AI":
         cap_xpts = starters.loc[starters['id'] == cap_id, 'xPts'].values[0] if cap_id in starters['id'].values else 0
         proj_pts = round(starters['xPts'].sum() + cap_xpts, 1)
 
-        pitch_meta = {}
-        for _, p in pd.concat([starters, bench]).iterrows():
-            pid, is_st = int(p['id']), int(p['id']) in st.session_state.starter_ids
-            subs = []
-            for _, cand in (bench if is_st else starters).iterrows():
-                cid = int(cand['id'])
-                new_st = [cid if x == pid else x for x in st.session_state.starter_ids] if is_st else [pid if x == cid else x for x in st.session_state.starter_ids]
-                pc = df[df['id'].isin(new_st)]['Pos'].value_counts().to_dict()
-                if pc.get('GKP', 0) == 1 and pc.get('DEF', 0) >= 3 and pc.get('MID', 0) >= 2 and pc.get('FWD', 0) >= 1:
-                    subs.append({'id': cid, 'name': f"{cand['web_name']} ({cand['Pos']} • {cand['Team']})"})
-            if not is_st and p['Pos'] != 'GKP':
-                for _, bcand in bench.iterrows():
-                    bcid = int(bcand['id'])
-                    if bcid != pid and bcand['Pos'] != 'GKP':
-                        subs.append({'id': bcid, 'name': f"Bench Order ↔ {bcand['web_name']} ({bcand['Pos']})"})
-            max_bud = round(float(p['Price']) + st.session_state.bank_bal, 1)
-            rem_teams = df[df['id'].isin([x for x in st.session_state.squad_ids if x != pid])]['Team'].value_counts().to_dict()
-            ok_teams = [t for t in df['Team'].unique() if rem_teams.get(t, 0) < 3]
-            repls = df[(df['Pos'] == p['Pos']) & (~df['id'].isin(st.session_state.squad_ids)) & (df['Price'] <= max_bud) & (df['Team'].isin(ok_teams))].sort_values(by='xPts', ascending=False)
-            trs = [{'id': int(r['id']), 'name': f"{r['web_name']} ({r['Team']} • £{r['Price']}m • {r['Plan_Fix']} • {r['xPts']} pts)"} for _, r in repls.iterrows()]
-            pitch_meta[str(pid)] = {'id': pid, 'name': p['web_name'], 'info': f"{p['Pos']} • {p['Team']} • £{p['Price']}m • {p['Plan_Fix']} • {p['xPts']} xPts", 'is_starter': is_st, 'subs': subs, 'transfers': trs}
-
         def to_cards(sub_df):
-            return [{'id': int(r['id']), 'team': r['Team'], 'price': float(r['Price']), 'name': r['web_name'], 'fix': r['Plan_Fix'], 'fdr': int(r['Plan_FDR']), 'xpts': float(r['xPts']), 'is_cap': int(r['id']) == cap_id, 'is_vc': int(r['id']) == vc_id} for _, r in sub_df.iterrows()]
+            cards = []
+            for _, r in sub_df.iterrows():
+                pid = int(r['id'])
+                b = '<span style="background:#00ff87;color:#000;padding:1px 4px;border-radius:3px;font-weight:900;font-size:9px;margin-left:2px;">C</span>' if pid == cap_id else ('<span style="background:#ffe659;color:#000;padding:1px 4px;border-radius:3px;font-weight:900;font-size:9px;margin-left:2px;">VC</span>' if pid == vc_id else '')
+                fdr = int(r['Plan_FDR'])
+                bg = '#00ff87' if fdr <= 2 else ('#ffe659' if fdr == 3 else '#ff2882')
+                fg = '#000' if fdr <= 3 else '#fff'
+                cards.append(f'<div style="flex:1 1 0;max-width:19.2%;min-width:55px;background:rgba(255,255,255,.97);color:#111;border-radius:7px;text-align:center;box-shadow:0 2px 5px rgba(0,0,0,.4);overflow:hidden;margin:2px;"><div style="background:#37003c;color:#fff;font-size:9px;font-weight:700;padding:2px 1px;white-space:nowrap;">{r["Team"]} £{r["Price"]}</div><div style="font-size:11px;font-weight:800;padding:3px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{r["web_name"]}{b}</div><div style="font-size:9px;font-weight:800;padding:2px;background:{bg};color:{fg};">{r["Plan_Fix"]}</div><div style="background:#1a1a2e;color:#00ff87;font-size:10px;font-weight:900;padding:2px;">{r["xPts"]} xPts</div></div>')
+            return "".join(cards)
 
-        payload = {'meta': pitch_meta, 'rows': {'GKP': to_cards(starters[starters['Pos'] == 'GKP']), 'DEF': to_cards(starters[starters['Pos'] == 'DEF']), 'MID': to_cards(starters[starters['Pos'] == 'MID']), 'FWD': to_cards(starters[starters['Pos'] == 'FWD']), 'BENCH': to_cards(bench)}}
-        st.markdown(f"<div style='text-align:center;font-size:13px;margin:4px 0;'>👆 Tap Any Player Card &nbsp;•&nbsp; Projected: <b>{proj_pts} xPts</b> &nbsp;•&nbsp; Bank: <b>£{st.session_state.bank_bal:.1f}m</b></div>", unsafe_allow_html=True)
-        pitch_event = interactive_pitch(payload=payload, key="fpl_pitch_widget")
+        st.markdown(f"<div style='text-align:center;font-size:13px;margin:4px 0;'>Projected: <b>{proj_pts} xPts</b> &nbsp;•&nbsp; Bank: <b>£{st.session_state.bank_bal:.1f}m</b></div>", unsafe_allow_html=True)
+        pitch_html = f"""<div style="font-family:sans-serif;"><div style="background:linear-gradient(180deg,#1b7a3d,#23964c,#1b7a3d);border:2px solid rgba(255,255,255,.45);border-radius:12px;padding:8px 3px;"><div style="display:flex;justify-content:center;margin:5px 0;">{to_cards(starters[starters['Pos']=='GKP'])}</div><div style="display:flex;justify-content:center;margin:5px 0;">{to_cards(starters[starters['Pos']=='DEF'])}</div><div style="display:flex;justify-content:center;margin:5px 0;">{to_cards(starters[starters['Pos']=='MID'])}</div><div style="display:flex;justify-content:center;margin:5px 0;">{to_cards(starters[starters['Pos']=='FWD'])}</div></div><div style="background:#1a1a2e;border-radius:10px;padding:6px 3px;margin-top:8px;border:1px solid #333;"><div style="color:#a0a0b8;font-size:10px;font-weight:800;text-align:center;margin-bottom:3px;">SUBSTITUTES (BENCH ORDER)</div><div style="display:flex;justify-content:center;margin:4px 0;">{to_cards(bench)}</div></div></div>"""
+        components.html(pitch_html, height=455)
 
-        if isinstance(pitch_event, str) and pitch_event != st.session_state.last_pitch_msg and ":" in pitch_event:
-            st.session_state.last_pitch_msg = pitch_event
-            act, pid, tid = pitch_event.split(":")[0], int(pitch_event.split(":")[1]), int(pitch_event.split(":")[2])
-            if act == "cap" and pid in st.session_state.starter_ids:
-                if st.session_state.vc_id == pid: st.session_state.vc_id = st.session_state.cap_id
-                st.session_state.cap_id = pid; st.rerun()
-            elif act == "vc" and pid in st.session_state.starter_ids:
-                if st.session_state.cap_id == pid: st.session_state.cap_id = st.session_state.vc_id
-                st.session_state.vc_id = pid; st.rerun()
-            elif act == "sub" and tid > 0:
-                if pid in st.session_state.bench_ids and tid in st.session_state.bench_ids:
-                    i1, i2 = st.session_state.bench_ids.index(pid), st.session_state.bench_ids.index(tid)
-                    st.session_state.bench_ids[i1], st.session_state.bench_ids[i2] = st.session_state.bench_ids[i2], st.session_state.bench_ids[i1]
-                else:
-                    is_s = pid in st.session_state.starter_ids
-                    st.session_state.starter_ids = [tid if x == pid else x for x in st.session_state.starter_ids] if is_s else [pid if x == tid else x for x in st.session_state.starter_ids]
-                    st.session_state.bench_ids = [pid if x == tid else x for x in st.session_state.bench_ids] if is_s else [tid if x == pid else x for x in st.session_state.bench_ids]
-                    if st.session_state.cap_id == (pid if is_s else tid): st.session_state.cap_id = (tid if is_s else pid)
-                    if st.session_state.vc_id == (pid if is_s else tid): st.session_state.vc_id = (tid if is_s else pid)
-                st.rerun()
-            elif act == "tr" and tid > 0:
-                old_p, new_p = float(df.loc[df['id'] == pid, 'Price'].values[0]), float(df.loc[df['id'] == tid, 'Price'].values[0])
-                if old_p + st.session_state.bank_bal >= new_p and tid not in st.session_state.squad_ids:
-                    st.session_state.squad_ids = [tid if x == pid else x for x in st.session_state.squad_ids]
-                    st.session_state.starter_ids = [tid if x == pid else x for x in st.session_state.starter_ids]
-                    st.session_state.bench_ids = [tid if x == pid else x for x in st.session_state.bench_ids]
-                    if st.session_state.cap_id == pid: st.session_state.cap_id = tid
-                    if st.session_state.vc_id == pid: st.session_state.vc_id = tid
-                    st.session_state.bank_bal = round(st.session_state.bank_bal + old_p - new_p, 1)
-                    apply_transfer_cost(1)
-                st.rerun()
+        all_sq = pd.concat([starters, bench])
+        sq_opts = [f"{'⭐' if int(r['id']) in st.session_state.starter_ids else '🪑'} {r['web_name']} ({r['Pos']} • {r['Team']} • £{r['Price']}m)" for _, r in all_sq.iterrows()]
+        sq_ids = all_sq['id'].tolist()
+        ac1, ac2 = st.columns([2.2, 1])
+        with ac1: sel_pl = st.selectbox("Select Player to Sub / Transfer / Captain:", sq_opts, label_visibility="collapsed")
+        with ac2:
+            if st.button("⚙️ Manage Player", use_container_width=True, type="primary"):
+                player_modal(int(sq_ids[sq_opts.index(sel_pl)]))
     else: st.info("💡 Uporer ghore tomar **FPL Team ID** bosiye sobuj **Enter** button chapo!")
+
 elif nav_choice == "🔴 Live Score":
     st.subheader(f"🔴 GW {curr_gw} Live Match Center & Bonus Points")
     gw_fixtures = fixtures[fixtures['event'] == curr_gw].copy()
