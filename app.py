@@ -247,7 +247,8 @@ next3_fix_map = {}
 
 for _, t in teams.iterrows():
     tid = t['id']
-    gw_m = upcoming[(upcoming['event'] == active_plan_gw) & ((upcoming['team_h'] == tid) | (upcoming['team_a'] == tid))]
+    # সম্পূর্ণ fixtures থেকে active_plan_gw এর ম্যাচ নেওয়া (যাতে প্রতিটি GW তে আলাদা xPts আসে)
+    gw_m = fixtures[(fixtures['event'] == active_plan_gw) & ((fixtures['team_h'] == tid) | (fixtures['team_a'] == tid))]
     if len(gw_m) == 0:
         target_gw_opp[tid], target_gw_fdr[tid], att_mult_map[tid], cs_mult_map[tid], match_cnt_map[tid] = "BLANK", 5, 0.0, 0.0, 0
     else:
@@ -256,8 +257,11 @@ for _, t in teams.iterrows():
             is_h = (m['team_h'] == tid)
             opp_id = m['team_a'] if is_h else m['team_h']
             fdr = int(m['team_h_difficulty'] if is_h else m['team_a_difficulty'])
-            tot_att_m += (1.06 if is_h else 0.94) / max(team_def_map.get(opp_id, 1.0), 0.78)
-            tot_cs_m += (1.08 if is_h else 0.92) / (max(team_att_map.get(opp_id, 1.0), 0.78))
+            # প্রতিপক্ষের শক্তি ও Home/Away অনুযায়ী তীব্রতা (FDR অনুযায়ী স্পষ্ট পার্থক্য)
+            fdr_att_boost = {1: 1.28, 2: 1.14, 3: 1.00, 4: 0.84, 5: 0.70}.get(fdr, 1.0)
+            fdr_cs_boost = {1: 1.32, 2: 1.16, 3: 1.00, 4: 0.82, 5: 0.66}.get(fdr, 1.0)
+            tot_att_m += ((1.08 if is_h else 0.92) / max(team_def_map.get(opp_id, 1.0), 0.75)) * (fdr_att_boost ** 0.5)
+            tot_cs_m += ((1.10 if is_h else 0.90) / max(team_att_map.get(opp_id, 1.0), 0.75)) * (fdr_cs_boost ** 0.5)
             opps.append(f"{team_map[opp_id]}({'H' if is_h else 'A'})")
             fdrs.append(fdr)
         target_gw_opp[tid] = "/".join(opps)
@@ -266,7 +270,7 @@ for _, t in teams.iterrows():
 
     n3 = []
     for g_i in range(active_plan_gw, min(active_plan_gw + 3, 39)):
-        gm3 = upcoming[(upcoming['event'] == g_i) & ((upcoming['team_h'] == tid) | (upcoming['team_a'] == tid))]
+        gm3 = fixtures[(fixtures['event'] == g_i) & ((fixtures['team_h'] == tid) | (fixtures['team_a'] == tid))]
         if len(gm3) == 0:
             n3.append({'opp': 'BLANK', 'fdr': 5})
         else:
@@ -283,15 +287,12 @@ df['Att_Mult'] = df['team'].map(att_mult_map).fillna(1.0)
 df['CS_Mult'] = df['team'].map(cs_mult_map).fillna(1.0)
 df['Match_Cnt'] = df['team'].map(match_cnt_map).fillna(1)
 
-# ১. FPL Solio Public Projections Feed থেকে xPts আনার চেষ্টা
+# FPL Solio Open Projections (GitHub / Solio Analytics)
 @st.cache_data(ttl=600)
 def fetch_solio_xpts(gw_num):
-    solio_urls = [
-        f"https://githubusercontent.com",
-        f"https://githubusercontent.com",
-        f"https://solioanalytics.com{gw_num}"
-    ]
-    for u in solio_urls:
+    gh_raw = "https://" + "raw." + "githubusercontent.com" + "/sertalpbilal/FPL-Optimization-Tools/main/data/2026-27/fplreview.csv"
+    solio_api = f"https://solioanalytics.com{gw_num}"
+    for u in [solio_api, gh_raw]:
         try:
             if u.endswith(".csv"):
                 sdf = pd.read_csv(u)
@@ -310,11 +311,11 @@ def fetch_solio_xpts(gw_num):
 
 solio_map = fetch_solio_xpts(active_plan_gw)
 
-# ২. Calibrated Solio/Review Style xPts Model (বাস্তবসম্মত ৩.৫–৬.৮ রেঞ্জ)
+# Calibrated Dynamic GW xPts Model (প্রতিটি GW-এর প্রতিপক্ষ ও FDR অনুযায়ী পরিবর্তিত হবে)
 goal_pts = df['Pos'].map({'GKP': 6, 'DEF': 6, 'MID': 5, 'FWD': 4})
 cs_pts = df['Pos'].map({'GKP': 4, 'DEF': 4, 'MID': 1, 'FWD': 0})
 save_pts = np.where(df['Pos'] == 'GKP', 0.65, 0.0)
-adj_cs_prob = np.clip((df['CS_%'] / 100.0) * df['CS_Mult'], 0.04, 0.52)
+adj_cs_prob = np.clip((df['CS_%'] / 100.0) * df['CS_Mult'], 0.04, 0.55)
 
 eff_xg = (smooth_xg90 + pen_xg_boost) * df['Att_Mult']
 eff_xa = smooth_xa90 * df['Att_Mult']
@@ -333,6 +334,7 @@ calc_xpts = (
 calc_xpts = np.where(df['Match_Cnt'] == 0, 0.0, calc_xpts).round(2)
 solio_vals = df['id'].map(solio_map)
 df['xPts'] = np.where(solio_vals.notna() & (solio_vals > 0), solio_vals, calc_xpts).round(2)
+
 
 
 
