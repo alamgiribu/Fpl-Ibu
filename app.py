@@ -800,69 +800,84 @@ elif nav_choice == "🔴 Live Score":
             st.markdown(sb_html, unsafe_allow_html=True)
 
             @st.cache_data(ttl=30)
-            def fetch_pl_official_lineup(p_id):
-                if not p_id:
-                    return None
+            def fetch_pl_official_lineup(p_id, h_tid, a_tid, gw_num):
+                if p_id:
+                    try:
+                        pl_base = "https://" + "footballapi." + "pulselive.com" + "/football/fixtures/"
+                        pl_org = "https://" + "www." + "premierleague.com"
+                        headers = {
+                            "User-Agent": "Mozilla/5.0",
+                            "Origin": pl_org,
+                            "Referer": pl_org + "/"
+                        }
+                        res = requests.get(f"{pl_base}{p_id}", headers=headers, timeout=8).json()
+                        t_lists = res.get('teamLists', [])
+                        if len(t_lists) >= 2:
+                            sub_times = {}
+                            for ev in res.get('events', []):
+                                if ev.get('type') == 'S':
+                                    pid_ev = ev.get('personId')
+                                    clk = ev.get('clock', {}).get('label', '')
+                                    if pid_ev and clk:
+                                        sub_times[pid_ev] = clk.replace("'", "")
+
+                            parsed_sides = []
+                            for tl in t_lists:
+                                form_obj = tl.get('formation', {})
+                                form_label = form_obj.get('label', '')
+                                form_rows = form_obj.get('players', [])
+                                all_p = {}
+                                for p in tl.get('lineup', []) + tl.get('substitutes', []):
+                                    pid = p.get('id')
+                                    nm = p.get('name', {})
+                                    disp = nm.get('display', '')
+                                    last_n = nm.get('last', disp.split()[-1] if disp else '')
+                                    all_p[pid] = {
+                                        'pl_id': pid,
+                                        'name': last_n,
+                                        'full': disp,
+                                        'shirt': p.get('matchShirtNumber', ''),
+                                        'captain': bool(p.get('captain', False)),
+                                        'sub_min': sub_times.get(pid, '')
+                                    }
+                                rows_data = []
+                                if form_rows:
+                                    for r_ids in form_rows:
+                                        rows_data.append([all_p[i] for i in r_ids if i in all_p])
+                                else:
+                                    lu = [all_p[p['id']] for p in tl.get('lineup', []) if p.get('id') in all_p]
+                                    if lu:
+                                        rows_data = [[lu[0]], lu[1:5], lu[5:8], lu[8:11]]
+                                subs_data = [all_p[p['id']] for p in tl.get('substitutes', []) if p.get('id') in all_p]
+                                parsed_sides.append({'formation': form_label, 'rows': rows_data, 'subs': subs_data})
+                            if parsed_sides[0]['rows']:
+                                return {'home': parsed_sides[0], 'away': parsed_sides[1]}
+                    except Exception:
+                        pass
+
                 try:
-                    pl_base = "https://" + "footballapi." + "pulselive.com" + "/football/fixtures/"
-                    pl_origin = "https://" + "www." + "premierleague.com"
-                    headers = {
-                        "User-Agent": "Mozilla/5.0",
-                        "Origin": pl_origin,
-                        "Referer": pl_origin + "/"
-                    }
-                    res = requests.get(f"{pl_base}{p_id}", headers=headers, timeout=8).json()
-                    t_lists = res.get('teamLists', [])
-                    if len(t_lists) < 2:
-                        return None
-
-                    # সাবস্টিটিউট ইভেন্টের মিনিট বের করা
-                    sub_times = {}
-                    for ev in res.get('events', []):
-                        if ev.get('type') == 'S':
-                            pid_ev = ev.get('personId')
-                            clk = ev.get('clock', {}).get('label', '')
-                            if pid_ev and clk:
-                                sub_times[pid_ev] = clk.replace("'", "")
-
-                    parsed_sides = []
-                    for tl in t_lists:
-                        form_obj = tl.get('formation', {})
-                        form_label = form_obj.get('label', '')
-                        form_rows = form_obj.get('players', [])
-                        all_p = {}
-                        for p in tl.get('lineup', []) + tl.get('substitutes', []):
-                            pid = p.get('id')
-                            nm = p.get('name', {})
-                            disp = nm.get('display', '')
-                            last_n = nm.get('last', disp.split()[-1] if disp else '')
-                            all_p[pid] = {
-                                'pl_id': pid,
-                                'name': last_n,
-                                'full': disp,
-                                'shirt': p.get('matchShirtNumber', ''),
-                                'captain': bool(p.get('captain', False)),
-                                'sub_min': sub_times.get(pid, '')
-                            }
-
-                        rows_data = []
-                        if form_rows:
-                            for r_ids in form_rows:
-                                rows_data.append([all_p[i] for i in r_ids if i in all_p])
-                        else:
-                            lineup_list = [all_p[p['id']] for p in tl.get('lineup', []) if p.get('id') in all_p]
-                            if lineup_list:
-                                rows_data = [[lineup_list[0]], lineup_list[1:5], lineup_list[5:8], lineup_list[8:11]]
-
-                        subs_data = [all_p[p['id']] for p in tl.get('substitutes', []) if p.get('id') in all_p]
-                        parsed_sides.append({
-                            'formation': form_label,
-                            'rows': rows_data,
-                            'subs': subs_data
-                        })
-                    return {'home': parsed_sides[0], 'away': parsed_sides[1]}
+                    live_r = requests.get(f"{FPL_API}event/{gw_num}/live/", headers={"User-Agent": "Mozilla/5.0"}, timeout=8).json()
+                    mins_map = {el['id']: el.get('stats', {}).get('minutes', 0) for el in live_r.get('elements', [])}
+                    out_fb = {}
+                    for side_k, tid in [('home', h_tid), ('away', a_tid)]:
+                        t_df = df[df['team'] == tid].copy()
+                        t_df['m_now'] = t_df['id'].map(lambda i: mins_map.get(i, 0))
+                        played = t_df[t_df['m_now'] > 0].sort_values(by=['m_now', 'minutes'], ascending=[False, False])
+                        if played.empty:
+                            return None
+                        xi = played.head(11).sort_values(by=['element_type', 'id'])
+                        subs_df = played.iloc[11:]
+                        d_c, m_c, f_c = int((xi['Pos'] == 'DEF').sum()), int((xi['Pos'] == 'MID').sum()), int((xi['Pos'] == 'FWD').sum())
+                        rows_fb = []
+                        for pos in ['GKP', 'DEF', 'MID', 'FWD']:
+                            p_grp = xi[xi['Pos'] == pos]
+                            rows_fb.append([{'name': r['web_name'], 'full': r['Full_Name'], 'shirt': '', 'captain': False, 'sub_min': ''} for _, r in p_grp.iterrows()])
+                        subs_fb = [{'name': r['web_name'], 'full': r['Full_Name'], 'shirt': '', 'captain': False, 'sub_min': str(r['m_now'])} for _, r in subs_df.iterrows()]
+                        out_fb[side_k] = {'formation': f"{d_c}-{m_c}-{f_c}", 'rows': rows_fb, 'subs': subs_fb}
+                    return out_fb
                 except Exception:
                     return None
+
 
             @st.cache_data(ttl=30)
             def get_gw_live_stats(gw_num):
@@ -889,7 +904,8 @@ elif nav_choice == "🔴 Live Score":
                 except Exception:
                     return {}
 
-            pl_match_data = fetch_pl_official_lineup(pulse_id)
+            pl_match_data = fetch_pl_official_lineup(pulse_id, h_id, a_id, curr_gw)
+
 
             if not pl_match_data or not pl_match_data['home']['rows']:
                 if not started:
