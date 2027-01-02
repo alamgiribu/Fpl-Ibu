@@ -240,46 +240,45 @@ teams['att_str'] = (teams['strength_attack_home'] + teams['strength_attack_away'
 teams['def_str'] = (teams['strength_defence_home'] + teams['strength_defence_away']) / 2.0
 team_att_map = dict(zip(teams['id'], teams['att_str'] / teams['att_str'].mean()))
 team_def_map = dict(zip(teams['id'], teams['def_str'] / teams['def_str'].mean()))
-fixtures['event'] = pd.to_numeric(fixtures['event'], errors='coerce').fillna(0).astype(int)
 
+fixtures['ev_int'] = pd.to_numeric(fixtures['event'], errors='coerce').fillna(0).astype(int)
 upcoming = fixtures[fixtures['finished'] == False].copy()
+
 target_gw_opp, target_gw_fdr, att_mult_map, cs_mult_map, match_cnt_map = {}, {}, {}, {}, {}
 next3_fix_map = {}
 
 for _, t in teams.iterrows():
-    tid = t['id']
-    # সম্পূর্ণ fixtures থেকে active_plan_gw এর ম্যাচ নেওয়া (যাতে প্রতিটি GW তে আলাদা xPts আসে)
-    gw_m = fixtures[(fixtures['event'] == active_plan_gw) & ((fixtures['team_h'] == tid) | (fixtures['team_a'] == tid))]
+    tid = int(t['id'])
+    gw_m = fixtures[(fixtures['ev_int'] == int(active_plan_gw)) & ((fixtures['team_h'] == tid) | (fixtures['team_a'] == tid))]
     if len(gw_m) == 0:
         target_gw_opp[tid], target_gw_fdr[tid], att_mult_map[tid], cs_mult_map[tid], match_cnt_map[tid] = "BLANK", 5, 0.0, 0.0, 0
     else:
         opps, fdrs, tot_att_m, tot_cs_m = [], [], 0.0, 0.0
         for _, m in gw_m.iterrows():
-            is_h = (m['team_h'] == tid)
-            opp_id = m['team_a'] if is_h else m['team_h']
+            is_h = (int(m['team_h']) == tid)
+            opp_id = int(m['team_a'] if is_h else m['team_h'])
             fdr = int(m['team_h_difficulty'] if is_h else m['team_a_difficulty'])
-            # প্রতিপক্ষের শক্তি ও Home/Away অনুযায়ী তীব্রতা (FDR অনুযায়ী স্পষ্ট পার্থক্য)
-            fdr_att_boost = {1: 1.28, 2: 1.14, 3: 1.00, 4: 0.84, 5: 0.70}.get(fdr, 1.0)
-            fdr_cs_boost = {1: 1.32, 2: 1.16, 3: 1.00, 4: 0.82, 5: 0.66}.get(fdr, 1.0)
-            tot_att_m += ((1.08 if is_h else 0.92) / max(team_def_map.get(opp_id, 1.0), 0.75)) * (fdr_att_boost ** 0.5)
-            tot_cs_m += ((1.10 if is_h else 0.90) / max(team_att_map.get(opp_id, 1.0), 0.75)) * (fdr_cs_boost ** 0.5)
-            opps.append(f"{team_map[opp_id]}({'H' if is_h else 'A'})")
+            fdr_att = {1: 1.35, 2: 1.18, 3: 1.00, 4: 0.82, 5: 0.65}.get(fdr, 1.0)
+            fdr_cs = {1: 1.40, 2: 1.20, 3: 1.00, 4: 0.80, 5: 0.60}.get(fdr, 1.0)
+            tot_att_m += ((1.10 if is_h else 0.90) / max(team_def_map.get(opp_id, 1.0), 0.72)) * fdr_att
+            tot_cs_m += ((1.12 if is_h else 0.88) / max(team_att_map.get(opp_id, 1.0), 0.72)) * fdr_cs
+            opps.append(f"{team_map.get(opp_id, 'OPP')}({'H' if is_h else 'A'})")
             fdrs.append(fdr)
         target_gw_opp[tid] = "/".join(opps)
         target_gw_fdr[tid] = round(sum(fdrs) / len(fdrs))
         att_mult_map[tid], cs_mult_map[tid], match_cnt_map[tid] = tot_att_m, tot_cs_m, len(gw_m)
 
     n3 = []
-    for g_i in range(active_plan_gw, min(active_plan_gw + 3, 39)):
-        gm3 = fixtures[(fixtures['event'] == g_i) & ((fixtures['team_h'] == tid) | (fixtures['team_a'] == tid))]
+    for g_i in range(int(active_plan_gw), min(int(active_plan_gw) + 3, 39)):
+        gm3 = fixtures[(fixtures['ev_int'] == g_i) & ((fixtures['team_h'] == tid) | (fixtures['team_a'] == tid))]
         if len(gm3) == 0:
             n3.append({'opp': 'BLANK', 'fdr': 5})
         else:
             m0 = gm3.iloc[0]
-            is_h0 = (m0['team_h'] == tid)
-            o0 = m0['team_a'] if is_h0 else m0['team_h']
+            is_h0 = (int(m0['team_h']) == tid)
+            o0 = int(m0['team_a'] if is_h0 else m0['team_h'])
             f0 = int(m0['team_h_difficulty'] if is_h0 else m0['team_a_difficulty'])
-            n3.append({'opp': f"{team_map[o0]}({'H' if is_h0 else 'A'})", 'fdr': f0})
+            n3.append({'opp': f"{team_map.get(o0, 'OPP')}({'H' if is_h0 else 'A'})", 'fdr': f0})
     next3_fix_map[tid] = n3
 
 df['Plan_Fix'] = df['team'].map(target_gw_opp).fillna("-")
@@ -288,39 +287,14 @@ df['Att_Mult'] = df['team'].map(att_mult_map).fillna(1.0)
 df['CS_Mult'] = df['team'].map(cs_mult_map).fillna(1.0)
 df['Match_Cnt'] = df['team'].map(match_cnt_map).fillna(1)
 
-# FPL Solio Open Projections (GitHub / Solio Analytics)
-@st.cache_data(ttl=600)
-def fetch_solio_xpts(gw_num):
-    gh_raw = "https://" + "raw." + "githubusercontent.com" + "/sertalpbilal/FPL-Optimization-Tools/main/data/2026-27/fplreview.csv"
-    solio_api = f"https://solioanalytics.com{gw_num}"
-    for u in [solio_api, gh_raw]:
-        try:
-            if u.endswith(".csv"):
-                sdf = pd.read_csv(u)
-                col_gw = f"{gw_num}_Pts"
-                if 'ID' in sdf.columns and col_gw in sdf.columns:
-                    return dict(zip(sdf['ID'].astype(int), pd.to_numeric(sdf[col_gw], errors='coerce').fillna(0.0)))
-            else:
-                r = requests.get(u, headers={"User-Agent": "Mozilla/5.0"}, timeout=6)
-                if r.status_code == 200:
-                    j = r.json()
-                    if isinstance(j, list) and len(j) > 50:
-                        return {int(x['id']): float(x.get('xPts', x.get('ep', 0))) for x in j if 'id' in x}
-        except Exception:
-            continue
-    return {}
-
-solio_map = fetch_solio_xpts(active_plan_gw)
-
-# Calibrated Dynamic GW xPts Model (প্রতিটি GW-এর প্রতিপক্ষ ও FDR অনুযায়ী পরিবর্তিত হবে)
 goal_pts = df['Pos'].map({'GKP': 6, 'DEF': 6, 'MID': 5, 'FWD': 4})
 cs_pts = df['Pos'].map({'GKP': 4, 'DEF': 4, 'MID': 1, 'FWD': 0})
 save_pts = np.where(df['Pos'] == 'GKP', 0.65, 0.0)
-adj_cs_prob = np.clip((df['CS_%'] / 100.0) * df['CS_Mult'], 0.04, 0.55)
+adj_cs_prob = np.clip((df['CS_%'] / 100.0) * df['CS_Mult'], 0.03, 0.58)
 
 eff_xg = (smooth_xg90 + pen_xg_boost) * df['Att_Mult']
 eff_xa = smooth_xa90 * df['Att_Mult']
-exp_bonus = np.clip((eff_xg * 1.15) + (eff_xa * 0.85) + (adj_cs_prob * 0.45), 0.0, 1.05)
+exp_bonus = np.clip((eff_xg * 1.15) + (eff_xa * 0.85) + (adj_cs_prob * 0.45), 0.0, 1.10)
 
 calc_xpts = (
     (app_pts * df['Match_Cnt']) +
@@ -330,11 +304,10 @@ calc_xpts = (
     (save_pts * prob_60_plus * df['Match_Cnt']) +
     (exp_bonus * prob_60_plus * df['Match_Cnt']) +
     (df['xDefCon'] * 0.35 * prob_60_plus * df['Match_Cnt'])
-) * 0.86
+) * 0.85
 
-calc_xpts = np.where(df['Match_Cnt'] == 0, 0.0, calc_xpts).round(2)
-solio_vals = df['id'].map(solio_map)
-df['xPts'] = np.where(solio_vals.notna() & (solio_vals > 0), solio_vals, calc_xpts).round(2)
+df['xPts'] = np.where(df['Match_Cnt'] == 0, 0.0, calc_xpts).round(2)
+
 
 
 
@@ -780,9 +753,9 @@ render();
 
         col_pitch, col_list = st.columns([1.45, 1.0])
         with col_pitch:
-            gw_marker = f"<!-- GW_{active_plan_gw}_{st.session_state.cap_id}_{len(st.session_state.starter_ids)} -->"
-            full_html = (gw_marker + p_css + p_body + p_js_1 + p_js_2).replace("__PITCH_DATA__", pitch_state_json)
-            components.html(full_html, height=520)
+            full_html = (p_css + p_body + p_js_1 + p_js_2).replace("__PITCH_DATA__", pitch_state_json)
+            components.html(full_html, height=520 + (int(active_plan_gw) % 2))
+
 
 
         with col_list:
