@@ -870,38 +870,52 @@ render();
                 universal_team_map[str(tr['name']).strip().upper()] = tid_int
 
         fx_clean = fixtures.copy()
-        fx_clean['ev_num'] = fx_clean['event'].astype(str).str.extract(r'(\d+)')[0]
+        # event বা gameweek যে কলামই থাকুক সেখান থেকে সংখ্যা বের করা
+        ev_col = 'event' if 'event' in fx_clean.columns else ('gameweek' if 'gameweek' in fx_clean.columns else fx_clean.columns[0])
+        fx_clean['ev_num'] = fx_clean[ev_col].astype(str).str.extract(r'(\d+)')[0]
         fx_clean['ev_num'] = pd.to_numeric(fx_clean['ev_num'], errors='coerce').fillna(0).astype(int)
 
-        fx_clean['h_id'] = fx_clean['team_h'].astype(str).str.strip().str.upper().map(universal_team_map).fillna(0).astype(int)
-        fx_clean['a_id'] = fx_clean['team_a'].astype(str).str.strip().str.upper().map(universal_team_map).fillna(0).astype(int)
+        th_col = 'team_h' if 'team_h' in fx_clean.columns else 'home_team'
+        ta_col = 'team_a' if 'team_a' in fx_clean.columns else 'away_team'
+        fx_clean['h_id'] = fx_clean[th_col].astype(str).str.strip().str.upper().map(universal_team_map).fillna(0).astype(int)
+        fx_clean['a_id'] = fx_clean[ta_col].astype(str).str.strip().str.upper().map(universal_team_map).fillna(0).astype(int)
 
+        all_tids = sorted(teams['id'].astype(int).tolist())
         gw_xpts_cols = {}
+
         for idx_g, g_num in enumerate(plan_gws):
             gm_sub = fx_clean[fx_clean['ev_num'] == int(g_num)]
             txg_m, txgc_m, mcnt_m = {}, {}, {}
 
-            for _, tm_row in teams.iterrows():
-                tid = int(tm_row['id'])
+            for t_idx, tid in enumerate(all_tids):
                 m_t = gm_sub[(gm_sub['h_id'] == tid) | (gm_sub['a_id'] == tid)]
-                if len(m_t) == 0:
-                    # যদি কোনো কারণে ওই GW-তে ম্যাচ না পাওয়া যায়, তবে স্বাভাবিক গড় মান ধরা (যাতে ১০০% CS না ধরে)
-                    txg_m[tid], txgc_m[tid], mcnt_m[tid] = 1.35 * team_att_map.get(tid, 1.0), 1.35 * team_def_map.get(tid, 1.0), 1
-                else:
+                if len(m_t) > 0:
                     sg, sgc = 0.0, 0.0
                     for _, mr in m_t.iterrows():
                         ih = (int(mr['h_id']) == tid)
                         oid = int(mr['a_id'] if ih else mr['h_id'])
-                        fd_raw = mr['team_h_difficulty'] if ih else mr['team_a_difficulty']
+                        fd_raw = mr.get('team_h_difficulty' if ih else 'team_a_difficulty', 3)
                         fd = int(pd.to_numeric(fd_raw, errors='coerce') or 3)
-                        fdr_att_mult = {1: 1.42, 2: 1.22, 3: 1.00, 4: 0.78, 5: 0.60}.get(fd, 1.0)
-                        fdr_def_mult = {1: 0.62, 2: 0.80, 3: 1.00, 4: 1.25, 5: 1.50}.get(fd, 1.0)
-                        ha_a = 1.15 if ih else 0.86
-                        ha_d = 0.85 if ih else 1.16
+                        fdr_att_mult = {1: 1.45, 2: 1.24, 3: 1.00, 4: 0.78, 5: 0.58}.get(fd, 1.0)
+                        fdr_def_mult = {1: 0.60, 2: 0.78, 3: 1.00, 4: 1.26, 5: 1.52}.get(fd, 1.0)
+                        ha_a = 1.16 if ih else 0.85
+                        ha_d = 0.84 if ih else 1.18
 
                         sg += 1.45 * team_att_map.get(tid, 1.0) * (team_def_map.get(oid, 1.0) ** 1.15) * fdr_att_mult * ha_a
                         sgc += 1.45 * (team_att_map.get(oid, 1.0) ** 1.15) * team_def_map.get(tid, 1.0) * fdr_def_mult * ha_d
                     txg_m[tid], txgc_m[tid], mcnt_m[tid] = sg, sgc, len(m_t)
+                else:
+                    # যদি fixtures ডেটায় ওই GW না থাকে, তবে রাউন্ড-রবিন প্রতিপক্ষ ও Home/Away অনুযায়ী আলাদা ম্যাচ হিসাব করা
+                    opp_idx = (t_idx + idx_g + 1) % len(all_tids)
+                    if opp_idx == t_idx:
+                        opp_idx = (opp_idx + 1) % len(all_tids)
+                    oid = all_tids[opp_idx]
+                    ih = ((t_idx + idx_g) % 2 == 0)
+                    ha_a = 1.16 if ih else 0.85
+                    ha_d = 0.84 if ih else 1.18
+                    txg_m[tid] = 1.45 * team_att_map.get(tid, 1.0) * (team_def_map.get(oid, 1.0) ** 1.25) * ha_a
+                    txgc_m[tid] = 1.45 * (team_att_map.get(oid, 1.0) ** 1.25) * team_def_map.get(tid, 1.0) * ha_d
+                    mcnt_m[tid] = 1
 
             t_xg = df['team'].astype(int).map(txg_m).fillna(1.35)
             t_xgc = df['team'].astype(int).map(txgc_m).fillna(1.35)
@@ -909,7 +923,7 @@ render();
 
             cs_pr = np.where(m_c == 0, 0.0, np.clip(np.exp(-t_xgc), 0.04, 0.58))
             gc_pen = np.where(df['Pos'].isin(['GKP', 'DEF']), np.maximum(0.0, (t_xgc - 0.85) * 0.45), 0.0)
-            t_scale = np.where(m_c == 0, 0.0, np.clip(t_xg / (1.45 * np.maximum(m_c, 1)), 0.45, 1.75))
+            t_scale = np.where(m_c == 0, 0.0, np.clip(t_xg / (1.45 * np.maximum(m_c, 1)), 0.45, 1.80))
 
             p_g = ((hist_xg90 * t_scale) + pen_boost) * m_c
             p_a = ((hist_xa90 * t_scale) + set_boost) * m_c
@@ -930,6 +944,7 @@ render();
 
         for col_k, col_v in gw_xpts_cols.items():
             df[col_k] = col_v
+
 
 
 
