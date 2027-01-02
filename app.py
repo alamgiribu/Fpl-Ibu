@@ -779,15 +779,6 @@ render();
         )
 
 
-        risk_mode = st.radio(
-            "Risk Variant",
-            ["🔒 Low Risk", "🛡️ Default", "⚡ Risk", "🔥 High Risk"],
-            horizontal=True,
-            index=None,
-            label_visibility="collapsed",
-            key="opt_risk_variant"
-        )
-
         if 'last_opt_mode' not in st.session_state:
             st.session_state.last_opt_mode = None
 
