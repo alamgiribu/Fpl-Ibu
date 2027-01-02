@@ -374,12 +374,11 @@ def load_user_squad(clean_id):
         p_left = sum(1 for pid in sim_starters if live_map.get(pid, {}).get('mins', 0) == 0)
         c_left = live_map.get(effective_cap, {}).get('mins', 0) == 0
         players_left_str = f"{p_left}{' + (C)' if c_left else ''}"
-
         if calc_live > 0 or is_gw_live:
             live_gw_pts = calc_live
-            prev_total_pts = past_gws[-2].get('total_points', 0) if len(past_gws) >= 2 else 0
-            if prev_total_pts > 0:
-                overall_pts = prev_total_pts + live_gw_pts
+            if entry_res.get('summary_overall_rank'):
+                overall_rank = entry_res.get('summary_overall_rank')
+
 
             if is_gw_live and prev_rank > 0:
                 pts_diff = live_gw_pts - avg_gw_score
