@@ -771,11 +771,11 @@ elif nav_choice == "🔴 Live Score":
             h_team, a_team = team_map.get(h_id, 'HOME'), team_map.get(a_id, 'AWAY')
             started = bool(m.get('started', False))
             finished = bool(m.get('finished', False))
-            ko_iso = str(m.get('kickoff_time', ''))
+            pulse_id = int(m['pulse_id']) if ('pulse_id' in m and pd.notna(m['pulse_id'])) else None
 
             h_sc = int(m['team_h_score']) if (started and pd.notna(m['team_h_score'])) else "-"
             a_sc = int(m['team_a_score']) if (started and pd.notna(m['team_a_score'])) else "-"
-            status_txt = "Full-time" if finished else ("🔴 LIVE" if started else f"Kickoff: {ko_iso[:16].replace('T', ' ')}")
+            status_txt = "Full-time" if finished else ("🔴 LIVE" if started else f"Kickoff: {str(m.get('kickoff_time', ''))[:16].replace('T', ' ')}")
 
             el_name_map = dict(zip(df['id'], df['web_name']))
             h_goals, a_goals, h_assists, a_assists = [], [], [], []
@@ -800,177 +800,183 @@ elif nav_choice == "🔴 Live Score":
             st.markdown(sb_html, unsafe_allow_html=True)
 
             @st.cache_data(ttl=30)
-            def fetch_official_tactical_lineup(h_short, a_short, kickoff_str):
-                # ESPN Premier League Scoreboard & Summary API থেকে অফিশিয়াল ফর্মেশন ও লাইনআপ নেওয়া
+            def fetch_pl_official_lineup(p_id):
+                if not p_id:
+                    return None
                 try:
-                    dt_part = kickoff_str[:10].replace("-", "")
-                    if not dt_part or len(dt_part) != 8:
+                    pl_base = "https://" + "footballapi." + "pulselive.com" + "/football/fixtures/"
+                    pl_origin = "https://" + "www." + "premierleague.com"
+                    headers = {
+                        "User-Agent": "Mozilla/5.0",
+                        "Origin": pl_origin,
+                        "Referer": pl_origin + "/"
+                    }
+                    res = requests.get(f"{pl_base}{p_id}", headers=headers, timeout=8).json()
+                    t_lists = res.get('teamLists', [])
+                    if len(t_lists) < 2:
                         return None
-                    sb_url = f"https://espn.com{dt_part}"
-                    sb_res = requests.get(sb_url, timeout=8).json()
-                    event_id = None
-                    for ev in sb_res.get('events', []):
-                        comps = ev.get('competitions', [{}])[0].get('competitors', [])
-                        abbrs = [c.get('team', {}).get('abbreviation', '').upper() for c in comps]
-                        if any(h_short[:3].upper() in ab or ab in h_short.upper() for ab in abbrs) and any(a_short[:3].upper() in ab or ab in a_short.upper() for ab in abbrs):
-                            event_id = ev.get('id')
-                            break
-                    if not event_id:
-                        return None
-                    sum_url = f"https://espn.com{event_id}"
-                    sum_res = requests.get(sum_url, timeout=8).json()
-                    rosters = sum_res.get('rosters', [])
-                    if len(rosters) < 2:
-                        return None
-                    parsed = {}
-                    for r_team in rosters:
-                        side = r_team.get('homeAway', 'home')
-                        form_str = r_team.get('formation', '')
-                        starters, subs = [], []
-                        for p_entry in r_team.get('roster', []):
-                            ath = p_entry.get('athlete', {})
-                            p_obj = {
-                                'name': ath.get('shortName', ath.get('displayName', '')),
-                                'full': ath.get('displayName', ''),
-                                'jersey': p_entry.get('jersey', ''),
-                                'place': int(p_entry.get('formationPlace', 99) or 99),
-                                'subbed_in': bool(p_entry.get('subbedIn', False)),
-                                'subbed_out': bool(p_entry.get('subbedOut', False))
+
+                    # সাবস্টিটিউট ইভেন্টের মিনিট বের করা
+                    sub_times = {}
+                    for ev in res.get('events', []):
+                        if ev.get('type') == 'S':
+                            pid_ev = ev.get('personId')
+                            clk = ev.get('clock', {}).get('label', '')
+                            if pid_ev and clk:
+                                sub_times[pid_ev] = clk.replace("'", "")
+
+                    parsed_sides = []
+                    for tl in t_lists:
+                        form_obj = tl.get('formation', {})
+                        form_label = form_obj.get('label', '')
+                        form_rows = form_obj.get('players', [])
+                        all_p = {}
+                        for p in tl.get('lineup', []) + tl.get('substitutes', []):
+                            pid = p.get('id')
+                            nm = p.get('name', {})
+                            disp = nm.get('display', '')
+                            last_n = nm.get('last', disp.split()[-1] if disp else '')
+                            all_p[pid] = {
+                                'pl_id': pid,
+                                'name': last_n,
+                                'full': disp,
+                                'shirt': p.get('matchShirtNumber', ''),
+                                'captain': bool(p.get('captain', False)),
+                                'sub_min': sub_times.get(pid, '')
                             }
-                            if p_entry.get('starter'):
-                                starters.append(p_obj)
-                            else:
-                                subs.append(p_obj)
-                        starters.sort(key=lambda x: x['place'])
-                        parsed[side] = {'formation': form_str, 'starters': starters, 'subs': subs}
-                    return parsed
+
+                        rows_data = []
+                        if form_rows:
+                            for r_ids in form_rows:
+                                rows_data.append([all_p[i] for i in r_ids if i in all_p])
+                        else:
+                            lineup_list = [all_p[p['id']] for p in tl.get('lineup', []) if p.get('id') in all_p]
+                            if lineup_list:
+                                rows_data = [[lineup_list[0]], lineup_list[1:5], lineup_list[5:8], lineup_list[8:11]]
+
+                        subs_data = [all_p[p['id']] for p in tl.get('substitutes', []) if p.get('id') in all_p]
+                        parsed_sides.append({
+                            'formation': form_label,
+                            'rows': rows_data,
+                            'subs': subs_data
+                        })
+                    return {'home': parsed_sides[0], 'away': parsed_sides[1]}
                 except Exception:
                     return None
 
             @st.cache_data(ttl=30)
-            def fetch_official_tactical_lineup(h_short, a_short, kickoff_str):
+            def get_gw_live_stats(gw_num):
                 try:
-                    dt_part = kickoff_str[:10].replace("-", "")
-                    if not dt_part or len(dt_part) != 8:
-                        return None
-                    sb_url = f"https://espn.com{dt_part}"
-                    sb_res = requests.get(sb_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8).json()
-                    event_id = None
-                    for ev in sb_res.get('events', []):
-                        comps = ev.get('competitions', [{}])[0].get('competitors', [])
-                        abbrs = [c.get('team', {}).get('abbreviation', '').upper() for c in comps]
-                        names = [c.get('team', {}).get('shortDisplayName', '').upper() for c in comps]
-                        all_tags = abbrs + names
-                        h_ok = any(h_short[:3].upper() in tag or tag[:3] == h_short[:3].upper() for tag in all_tags)
-                        a_ok = any(a_short[:3].upper() in tag or tag[:3] == a_short[:3].upper() for tag in all_tags)
-                        if h_ok and a_ok:
-                            event_id = ev.get('id')
-                            break
-                    if not event_id:
-                        return None
-                    sum_url = f"https://espn.com{event_id}"
-                    sum_res = requests.get(sum_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8).json()
-                    rosters = sum_res.get('rosters', [])
-                    if len(rosters) < 2:
-                        return None
-                    parsed = {}
-                    for r_team in rosters:
-                        side = r_team.get('homeAway', 'home')
-                        form_str = r_team.get('formation', '')
-                        starters, subs = [], []
-                        for p_entry in r_team.get('roster', []):
-                            ath = p_entry.get('athlete', {})
-                            p_obj = {
-                                'name': ath.get('shortName', ath.get('displayName', '')),
-                                'full': ath.get('displayName', ''),
-                                'jersey': p_entry.get('jersey', ''),
-                                'place': int(p_entry.get('formationPlace', 99) or 99),
-                                'subbed_in': bool(p_entry.get('subbedIn', False)),
-                                'subbed_out': bool(p_entry.get('subbedOut', False))
-                            }
-                            if p_entry.get('starter'):
-                                starters.append(p_obj)
-                            else:
-                                subs.append(p_obj)
-                        starters.sort(key=lambda x: x['place'])
-                        parsed[side] = {'formation': form_str, 'starters': starters, 'subs': subs}
-                    return parsed
+                    r = requests.get(f"{FPL_API}event/{gw_num}/live/", headers={"User-Agent": "Mozilla/5.0"}, timeout=10).json()
+                    res = {}
+                    for el in r.get('elements', []):
+                        s = el.get('stats', {})
+                        cbi = int(s.get('clearances_blocks_interceptions', 0) or 0)
+                        tck = int(s.get('tackles', 0) or 0)
+                        rec = int(s.get('recoveries', 0) or 0)
+                        res[el['id']] = {
+                            'pts': int(s.get('total_points', 0) or 0),
+                            'mins': int(s.get('minutes', 0) or 0),
+                            'goals': int(s.get('goals_scored', 0) or 0),
+                            'assists': int(s.get('assists', 0) or 0),
+                            'yc': int(s.get('yellow_cards', 0) or 0),
+                            'rc': int(s.get('red_cards', 0) or 0),
+                            'bonus': int(s.get('bonus', 0) or 0),
+                            'def_act': cbi + tck,
+                            'mid_act': cbi + tck + rec
+                        }
+                    return res
                 except Exception:
-                    return None
+                    return {}
 
-            official_data = fetch_official_tactical_lineup(h_team, a_team, ko_iso)
+            pl_match_data = fetch_pl_official_lineup(pulse_id)
 
-
-            # ম্যাচ শুরু না হলে এবং অফিশিয়াল লাইনআপ না এলে কোনো ডেটা দেখাবে না
-            if not started and (not official_data or len(official_data.get('home', {}).get('starters', [])) < 11):
-                st.info("⏳ Match hasn't started yet. Official lineup & formation will appear automatically once announced!")
-            elif not official_data or len(official_data.get('home', {}).get('starters', [])) < 11:
-                st.warning("⏳ Waiting for official tactical lineup feed...")
+            if not pl_match_data or not pl_match_data['home']['rows']:
+                if not started:
+                    st.info("⏳ Official lineup not announced yet. It will appear here automatically 1 hour before kickoff!")
+                else:
+                    st.warning("⏳ Syncing official match lineup...")
             else:
                 gw_live_dict = get_gw_live_stats(curr_gw) if started else {}
 
-                def match_fpl_player(tid, p_name, p_full):
+                def get_fpl_live_by_name(tid, last_n, full_n):
                     t_sub = df[df['team'] == tid]
-                    last_w = p_full.split()[-1].lower() if p_full else p_name.split()[-1].lower()
-                    hit = t_sub[t_sub['web_name'].str.lower().str.contains(last_w, na=False, regex=False) | t_sub['second_name'].str.lower().str.contains(last_w, na=False, regex=False)]
+                    key1 = last_n.lower().strip()
+                    hit = t_sub[t_sub['web_name'].str.lower().str.contains(key1, na=False, regex=False) | t_sub['second_name'].str.lower().str.contains(key1, na=False, regex=False)]
+                    if hit.empty and full_n:
+                        key2 = full_n.split()[-1].lower()
+                        hit = t_sub[t_sub['second_name'].str.lower().str.contains(key2, na=False, regex=False)]
                     if not hit.empty:
-                        pid = int(hit.iloc[0]['id'])
-                        return gw_live_dict.get(pid, {'pts': 0, 'mins': 0, 'goals': 0, 'assists': 0, 'yc': 0, 'rc': 0, 'bonus': 0})
-                    return {'pts': 0, 'mins': 0, 'goals': 0, 'assists': 0, 'yc': 0, 'rc': 0, 'bonus': 0}
+                        row_p = hit.iloc[0]
+                        pid = int(row_p['id'])
+                        st_d = gw_live_dict.get(pid, {'pts': 0, 'mins': 0, 'goals': 0, 'assists': 0, 'yc': 0, 'rc': 0, 'bonus': 0, 'def_act': 0, 'mid_act': 0}).copy()
+                        st_d['pos'] = row_p['Pos']
+                        st_d['fpl_status'] = row_p['status']
+                        return st_d
+                    return {'pts': 0, 'mins': 0, 'goals': 0, 'assists': 0, 'yc': 0, 'rc': 0, 'bonus': 0, 'def_act': 0, 'mid_act': 0, 'pos': 'MID', 'fpl_status': 'a'}
 
-                def render_tactical_team(side_data, tid, is_away=False):
-                    f_str = side_data.get('formation', '4-3-3') or '4-3-3'
-                    starters = side_data.get('starters', [])
-                    try:
-                        lines_cnt = [1] + [int(x) for x in f_str.split('-') if x.isdigit()]
-                    except Exception:
-                        lines_cnt = [1, 4, 3, 3]
-                    if sum(lines_cnt) != len(starters):
-                        lines_cnt = [1, 4, 3, 3] if len(starters) == 11 else [len(starters)]
+                def build_player_icons(st_p):
+                    icons = ""
+                    if st_p['goals'] > 0:
+                        icons += "⚽" * st_p['goals']
+                    if st_p['assists'] > 0:
+                        icons += "👟" * st_p['assists']
+                    if st_p['yc'] > 0:
+                        icons += "🟨"
+                    if st_p['rc'] > 0:
+                        icons += "🟥"
+                    if st_p.get('fpl_status') in ['i', 'd', 's']:
+                        icons += "🚑"
+                    # DefCon চেক (DEF এর জন্য 10+, MID/FWD এর জন্য 12+)
+                    dc_val = st_p['def_act'] if st_p.get('pos') == 'DEF' else st_p['mid_act']
+                    dc_req = 10 if st_p.get('pos') == 'DEF' else 12
+                    if dc_val >= dc_req:
+                        icons += "<span style='background:#38bdf8;color:#000;border-radius:3px;padding:0 3px;font-size:8px;font-weight:900;margin-left:2px;'>🛡️DC</span>"
+                    if st_p['bonus'] > 0:
+                        icons += f"<span style='background:#ffe659;color:#000;border-radius:3px;padding:0 3px;font-size:8px;font-weight:900;margin-left:2px;'>+{st_p['bonus']}B</span>"
+                    return icons
 
-                    rows_list, idx = [], 0
-                    for cnt in lines_cnt:
-                        rows_list.append(starters[idx:idx + cnt])
-                        idx += cnt
-
+                def render_pl_pitch(side_obj, tid, is_away=False):
+                    f_lbl = side_obj.get('formation', '')
+                    rows = side_obj.get('rows', [])
                     if is_away:
-                        rows_list = rows_list[::-1]
-
-                    html_out = f"<div style='text-align:center;font-size:10px;color:#00ff87;font-weight:900;margin-bottom:3px;'>OFFICIAL FORMATION: {f_str}</div>"
-                    for r_players in rows_list:
+                        rows = rows[::-1]
+                    header_txt = f"Formation {f_lbl}" if f_lbl else "Official Lineup"
+                    out = f"<div style='text-align:center;font-size:11px;color:#00ff87;font-weight:900;margin-bottom:4px;'>{header_txt}</div>"
+                    for r_players in rows:
+                        if not r_players:
+                            continue
                         cards = ""
                         for p in r_players:
-                            st_p = match_fpl_player(tid, p['name'], p['full'])
-                            icons = ""
-                            if st_p['goals'] > 0: icons += "⚽" * st_p['goals']
-                            if st_p['assists'] > 0: icons += "👟" * st_p['assists']
-                            if st_p['yc'] > 0: icons += "🟨"
-                            if st_p['rc'] > 0: icons += "🟥"
-                            if st_p['bonus'] > 0: icons += f"<span style='background:#ffe659;color:#000;border-radius:3px;padding:0 3px;font-size:9px;margin-left:2px;'>+{st_p['bonus']}B</span>"
-                            sub_tag = " 🔻" if p.get('subbed_out') else ""
-                            min_txt = f"{st_p['mins']}'{sub_tag}" if started else f"#{p['jersey']}"
-                            pts_txt = str(st_p['pts']) if started else "-"
-                            cards += f'<div style="flex:1;max-width:78px;background:#1a1f2c;border:1px solid #333c52;border-radius:8px;padding:4px 2px;text-align:center;margin:2px;"><div style="font-size:9px;color:#ff9f43;font-weight:800;">{min_txt}</div><div style="font-size:11px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:1px 0;">{p["name"].split()[-1]}</div><div style="background:#283044;color:#00ff87;font-weight:900;font-size:12px;border-radius:4px;padding:1px 0;">{pts_txt}</div><div style="font-size:10px;min-height:13px;margin-top:2px;">{icons}</div></div>'
-                        html_out += f"<div style='display:flex;justify-content:center;margin:3px 0;'>{cards}</div>"
-                    return html_out
+                            st_p = get_fpl_live_by_name(tid, p['name'], p['full'])
+                            icons = build_player_icons(st_p) if started else ("🚑" if st_p.get('fpl_status') in ['i', 'd'] else "")
+                            cap_b = "<span style='background:#fff;color:#000;border-radius:3px;padding:0 3px;font-size:8px;margin-right:2px;'>C</span>" if p.get('captain') else ""
+                            sub_b = f" 🔻{p['sub_min']}'" if p.get('sub_min') else ""
+                            top_lbl = (f"{st_p['mins']}'{sub_b}" if started else f"#{p['shirt']}")
+                            pts_lbl = (str(st_p['pts']) if started else f"#{p['shirt']}")
+                            cards += f'<div style="flex:1;max-width:82px;background:#1a1f2c;border:1px solid #333c52;border-radius:8px;padding:4px 2px;text-align:center;margin:2px;"><div style="font-size:9px;color:#ff9f43;font-weight:800;">{top_lbl}</div><div style="font-size:11px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:1px 0;">{cap_b}{p["name"]}</div><div style="background:#283044;color:#00ff87;font-weight:900;font-size:12px;border-radius:4px;padding:1px 0;">{pts_lbl}</div><div style="font-size:10px;min-height:14px;margin-top:2px;">{icons}</div></div>'
+                        out += f"<div style='display:flex;justify-content:center;margin:3px 0;'>{cards}</div>"
+                    return out
 
-                h_pitch = render_tactical_team(official_data['home'], h_id, is_away=False)
-                a_pitch = render_tactical_team(official_data['away'], a_id, is_away=True)
+                h_html = render_pl_pitch(pl_match_data['home'], h_id, is_away=False)
+                a_html = render_pl_pitch(pl_match_data['away'], a_id, is_away=True)
+                pitch_box = f'<div style="background:linear-gradient(180deg,#157a3c 0%,#1f9d4e 50%,#157a3c 100%);border:2px solid rgba(255,255,255,0.4);border-radius:14px;padding:10px 6px;font-family:sans-serif;"><div style="text-align:center;font-size:12px;font-weight:900;color:#fff;background:rgba(55,0,60,0.9);padding:4px;border-radius:6px;margin-bottom:4px;">🏠 {h_team}</div>{h_html}<div style="border-top:2px dashed rgba(255,255,255,0.5);margin:8px 0;"></div>{a_html}<div style="text-align:center;font-size:12px;font-weight:900;color:#fff;background:rgba(55,0,60,0.9);padding:4px;border-radius:6px;margin-top:4px;">✈️ {a_team}</div></div>'
+                components.html(pitch_box, height=820, scrolling=True)
 
-                full_match_pitch = f'<div style="background:linear-gradient(180deg,#157a3c 0%,#1f9d4e 50%,#157a3c 100%);border:2px solid rgba(255,255,255,0.4);border-radius:14px;padding:10px 6px;font-family:sans-serif;"><div style="text-align:center;font-size:11px;font-weight:900;color:#fff;background:rgba(55,0,60,0.85);padding:4px;border-radius:6px;margin-bottom:4px;">🏠 {h_team}</div>{h_pitch}<div style="border-top:2px dashed rgba(255,255,255,0.5);margin:8px 0;"></div>{a_pitch}<div style="text-align:center;font-size:11px;font-weight:900;color:#fff;background:rgba(55,0,60,0.85);padding:4px;border-radius:6px;margin-top:4px;">✈️ {a_team}</div></div>'
-                components.html(full_match_pitch, height=780, scrolling=True)
-
-                # ছোট ব্যাজ আকারে বেঞ্চের প্লেয়ার ও যারা মাঠে নেমেছে তাদের দেখানো
+                # ছোট ব্যাজ আকারে Substitutes + তাদের গোল/অ্যাসিস্ট/কার্ড/বোনাস/DefCon আইকন
                 sub_badges = []
-                for side_key, tid, t_abbr in [('home', h_id, h_team), ('away', a_id, a_team)]:
-                    for sp in official_data[side_key].get('subs', []):
-                        st_p = match_fpl_player(tid, sp['name'], sp['full'])
-                        if started and st_p['mins'] == 0 and not sp.get('subbed_in'):
-                            continue
-                        sub_icon = "🔼" if sp.get('subbed_in') else "🪑"
-                        pts_part = f" • {st_p['mins']}' • <span style='color:#00ff87;font-weight:800;'>{st_p['pts']} pts</span>" if started else ""
-                        sub_badges.append(f'<span style="background:#1e2235;border:1px solid #3a405a;color:#fff;padding:4px 9px;border-radius:12px;font-size:11px;display:inline-block;margin:2px;">{sub_icon} <b>{sp["name"].split()[-1]}</b> ({t_abbr}){pts_part}</span>')
-                if sub_badges:st.markdown(f'{"".join(sub_badges)}', unsafe_allow_html=True)
+                for side_k, tid, t_lbl in [('home', h_id, h_team), ('away', a_id, a_team)]:
+                    for sp in pl_match_data[side_k].get('subs', []):
+                        st_p = get_fpl_live_by_name(tid, sp['name'], sp['full'])
+                        in_min = sp.get('sub_min', '')
+                        icon = f"🔼 {in_min}'" if in_min else "🪑"
+                        s_icons = build_player_icons(st_p) if started else ("🚑" if st_p.get('fpl_status') in ['i', 'd'] else "")
+                        pts_part = f" • <span style='color:#00ff87;font-weight:800;'>{st_p['pts']} pts</span> {s_icons}" if started else f" {s_icons}"
+                        sub_badges.append(f'<span style="background:#1e2235;border:1px solid #3a405a;color:#fff;padding:4px 9px;border-radius:12px;font-size:11px;display:inline-block;margin:2px;">{icon} <b>{sp["name"]}</b> ({t_lbl}){pts_part}</span>')
+                if sub_badges:
+                    st.markdown(f'<div style="margin-top:6px;">{"".join(sub_badges)}</div>', unsafe_allow_html=True)
+
+
 
 
 
