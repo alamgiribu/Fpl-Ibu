@@ -582,52 +582,55 @@ if nav_choice == "⚽ My Team":
                 st.session_state.ai_suggestion = None
                 st.rerun()
 
-
-        nav_l, nav_c, nav_r = st.columns([1.2, 2, 1.2])
-        # নির্বাচিত active_plan_gw অনুযায়ী তাৎক্ষণিক Fixture ও xPts আপডেট
+        # GW বাটন ক্লিকের সাথে সাথে নতুন GW এর xPts ও Fixture গণনা
+        curr_plan_gw = int(st.session_state.view_gw)
         fixtures['ev_int'] = pd.to_numeric(fixtures['event'], errors='coerce').fillna(0).astype(int)
-        gw_opp_now, gw_fdr_now, att_m_now, cs_m_now, m_cnt_now = {}, {}, {}, {}, {}
-        for _, t in teams.iterrows():
-            tid = int(t['id'])
-            gm = fixtures[(fixtures['ev_int'] == int(active_plan_gw)) & ((fixtures['team_h'] == tid) | (fixtures['team_a'] == tid))]
-            if len(gm) == 0:
-                gw_opp_now[tid], gw_fdr_now[tid], att_m_now[tid], cs_m_now[tid], m_cnt_now[tid] = "BLANK", 5, 0.0, 0.0, 0
+        gw_fx_sub = fixtures[fixtures['ev_int'] == curr_plan_gw]
+
+        opp_d, fdr_d, att_d, cs_d, cnt_d = {}, {}, {}, {}, {}
+        for _, tm_row in teams.iterrows():
+            tid = int(tm_row['id'])
+            m_sub = gw_fx_sub[(gw_fx_sub['team_h'] == tid) | (gw_fx_sub['team_a'] == tid)]
+            if len(m_sub) == 0:
+                opp_d[tid], fdr_d[tid], att_d[tid], cs_d[tid], cnt_d[tid] = "BLANK", 5, 0.0, 0.0, 0
             else:
-                opps, fdrs, ta, tc = [], [], 0.0, 0.0
-                for _, m in gm.iterrows():
-                    ih = (int(m['team_h']) == tid)
-                    oid = int(m['team_a'] if ih else m['team_h'])
-                    fd = int(m['team_h_difficulty'] if ih else m['team_a_difficulty'])
-                    fa = {1: 1.38, 2: 1.20, 3: 1.00, 4: 0.80, 5: 0.62}.get(fd, 1.0)
-                    fc = {1: 1.42, 2: 1.22, 3: 1.00, 4: 0.78, 5: 0.58}.get(fd, 1.0)
-                    ta += ((1.12 if ih else 0.88) / max(team_def_map.get(oid, 1.0), 0.72)) * fa
-                    tc += ((1.14 if ih else 0.86) / max(team_att_map.get(oid, 1.0), 0.72)) * fc
-                    opps.append(f"{team_map.get(oid, 'OPP')}({'H' if ih else 'A'})")
-                    fdrs.append(fd)
-                gw_opp_now[tid] = "/".join(opps)
-                gw_fdr_now[tid] = round(sum(fdrs) / len(fdrs))
-                att_m_now[tid], cs_m_now[tid], m_cnt_now[tid] = ta, tc, len(gm)
+                o_l, f_l, a_s, c_s = [], [], 0.0, 0.0
+                for _, mr in m_sub.iterrows():
+                    ih = (int(mr['team_h']) == tid)
+                    oid = int(mr['team_a'] if ih else mr['team_h'])
+                    fd = int(mr['team_h_difficulty'] if ih else mr['team_a_difficulty'])
+                    a_s += (1.15 if ih else 0.88) * {1: 1.40, 2: 1.20, 3: 1.00, 4: 0.80, 5: 0.62}.get(fd, 1.0)
+                    c_s += (1.18 if ih else 0.85) * {1: 1.45, 2: 1.22, 3: 1.00, 4: 0.78, 5: 0.58}.get(fd, 1.0)
+                    o_l.append(f"{team_map.get(oid, 'OPP')}({'H' if ih else 'A'})")
+                    f_l.append(fd)
+                opp_d[tid] = "/".join(o_l)
+                fdr_d[tid] = round(sum(f_l) / len(f_l))
+                att_d[tid], cs_d[tid], cnt_d[tid] = a_s, c_s, len(m_sub)
 
-        df['Plan_Fix'] = df['team'].map(gw_opp_now).fillna("-")
-        df['Plan_FDR'] = df['team'].map(gw_fdr_now).fillna(3)
-        df['Att_Mult'] = df['team'].map(att_m_now).fillna(1.0)
-        df['CS_Mult'] = df['team'].map(cs_m_now).fillna(1.0)
-        df['Match_Cnt'] = df['team'].map(m_cnt_now).fillna(1)
+        df['Plan_Fix'] = df['team'].map(opp_d).fillna("-")
+        df['Plan_FDR'] = df['team'].map(fdr_d).fillna(3)
+        df['Att_Mult'] = df['team'].map(att_d).fillna(1.0)
+        df['CS_Mult'] = df['team'].map(cs_d).fillna(1.0)
+        df['Match_Cnt'] = df['team'].map(cnt_d).fillna(1)
 
-        eff_xg_now = (smooth_xg90 + pen_xg_boost) * df['Att_Mult']
-        eff_xa_now = smooth_xa90 * df['Att_Mult']
-        adj_cs_now = np.clip((df['CS_%'] / 100.0) * df['CS_Mult'], 0.03, 0.58)
-        exp_bon_now = np.clip((eff_xg_now * 1.15) + (eff_xa_now * 0.85) + (adj_cs_now * 0.45), 0.0, 1.10)
-        new_xpts = (
-            (app_pts * df['Match_Cnt']) +
-            (eff_xg_now * goal_pts * df['xMins_Prob']) +
-            (eff_xa_now * 3.0 * df['xMins_Prob']) +
-            (adj_cs_now * cs_pts * prob_60_plus * df['Match_Cnt']) +
-            (save_pts * prob_60_plus * df['Match_Cnt']) +
-            (exp_bon_now * prob_60_plus * df['Match_Cnt']) +
-            (df['xDefCon'] * 0.35 * prob_60_plus * df['Match_Cnt'])
-        ) * 0.85
-        df['xPts'] = np.where(df['Match_Cnt'] == 0, 0.0, new_xpts).round(2)
+        base_g = (df['expected_goals'] / (df['90s'] + 1.5)) + np.where(pd.to_numeric(df.get('penalties_order', 99), errors='coerce').fillna(99) == 1, 0.10, 0.0)
+        base_a = df['expected_assists'] / (df['90s'] + 1.5)
+        g_pts = df['Pos'].map({'GKP': 6, 'DEF': 6, 'MID': 5, 'FWD': 4})
+        c_pts = df['Pos'].map({'GKP': 4, 'DEF': 4, 'MID': 1, 'FWD': 0})
+        cs_p = np.clip((df['CS_%'] / 100.0) * df['CS_Mult'], 0.03, 0.60)
+        p60 = np.clip((df['xMins_Prob'] - 0.18) / 0.80, 0.0, 0.94)
+
+        dyn_xpts = (
+            ((df['xMins_Prob'] + p60) * df['Match_Cnt']) +
+            (base_g * df['Att_Mult'] * g_pts * df['xMins_Prob']) +
+            (base_a * df['Att_Mult'] * 3.0 * df['xMins_Prob']) +
+            (cs_p * c_pts * p60 * df['Match_Cnt']) +
+            (np.where(df['Pos'] == 'GKP', 0.65, 0.0) * p60 * df['Match_Cnt']) +
+            (df['xDefCon'] * 0.35 * p60 * df['Match_Cnt'])
+        ) * 0.88
+        df['xPts'] = np.where(df['Match_Cnt'] == 0, 0.0, dyn_xpts).round(2)
+
+
 
 
 
