@@ -843,22 +843,86 @@ function resetLocal(){ ST = JSON.parse(JSON.stringify({squad: INIT.squad, starte
 render();
 </script>"""
 
-        col_pitch, col_list = st.columns([1.45, 1.0])
+        # ৫টি গেমউইকের (Next 5 GWs) Solio স্টাইল xPts ম্যাট্রিক্স তৈরি
+        plan_gws = list(range(next_gw, min(next_gw + 5, 39)))
+        fixtures['ev_int'] = pd.to_numeric(fixtures['event'], errors='coerce').fillna(0).astype(int)
+
+        pen_ord = pd.to_numeric(df.get('penalties_order', 99), errors='coerce').fillna(99)
+        set_ord = pd.to_numeric(df.get('corners_and_indirect_freekicks_order', 99), errors='coerce').fillna(99)
+        pen_boost = np.where(pen_ord == 1, 0.14, np.where(pen_ord == 2, 0.03, 0.0))
+        set_boost = np.where(set_ord == 1, 0.05, np.where(set_ord == 2, 0.02, 0.0))
+
+        hist_xg90 = df['expected_goals'] / (df['90s'] + 2.0)
+        hist_xa90 = df['expected_assists'] / (df['90s'] + 2.0)
+        g_pts = df['Pos'].map({'GKP': 6, 'DEF': 6, 'MID': 5, 'FWD': 4})
+        c_pts = df['Pos'].map({'GKP': 4, 'DEF': 4, 'MID': 1, 'FWD': 0})
+        p60 = np.clip((df['xMins_Prob'] - 0.16) / 0.82, 0.0, 0.95)
+        defcon_pts = df['xDefCon'] * 0.40
+
+        gw_xpts_cols = {}
+        for g_num in plan_gws:
+            gm_sub = fixtures[fixtures['ev_int'] == g_num]
+            txg_m, txgc_m, mcnt_m = {}, {}, {}
+            for _, tm_row in teams.iterrows():
+                tid = int(tm_row['id'])
+                m_t = gm_sub[(gm_sub['team_h'] == tid) | (gm_sub['team_a'] == tid)]
+                if len(m_t) == 0:
+                    txg_m[tid], txgc_m[tid], mcnt_m[tid] = 0.0, 0.0, 0
+                else:
+                    sg, sgc = 0.0, 0.0
+                    for _, mr in m_t.iterrows():
+                        ih = (int(mr['team_h']) == tid)
+                        oid = int(mr['team_a'] if ih else mr['team_h'])
+                        ha_a = 1.15 if ih else 0.86
+                        ha_d = 0.85 if ih else 1.16
+                        sg += 1.45 * team_att_map.get(tid, 1.0) * (team_def_map.get(oid, 1.0) ** 1.35) * ha_a
+                        sgc += 1.45 * (team_att_map.get(oid, 1.0) ** 1.35) * team_def_map.get(tid, 1.0) * ha_d
+                    txg_m[tid], txgc_m[tid], mcnt_m[tid] = sg, sgc, len(m_t)
+
+            t_xg = df['team'].map(txg_m).fillna(1.35)
+            t_xgc = df['team'].map(txgc_m).fillna(1.35)
+            m_c = df['team'].map(mcnt_m).fillna(1)
+
+            cs_pr = np.where(m_c == 0, 0.0, np.exp(-t_xgc))
+            gc_pen = np.where(df['Pos'].isin(['GKP', 'DEF']), np.maximum(0.0, (t_xgc - 0.85) * 0.45), 0.0)
+            t_scale = np.clip(t_xg / (1.45 * np.maximum(m_c, 1)), 0.50, 1.60)
+
+            p_g = ((hist_xg90 * t_scale) + pen_boost) * m_c
+            p_a = ((hist_xa90 * t_scale) + set_boost) * m_c
+            bps_p = np.clip((p_g * 1.15) + (p_a * 0.80) + (cs_pr * np.where(df['Pos'].isin(['GKP', 'DEF']), 0.65, 0.15)), 0.0, 1.30)
+            gk_p = np.where(df['Pos'] == 'GKP', np.clip(t_xgc * 0.50, 0.25, 1.05), 0.0)
+
+            val = (
+                ((df['xMins_Prob'] + p60) * m_c) +
+                (p_g * g_pts * df['xMins_Prob']) +
+                (p_a * 3.0 * df['xMins_Prob']) +
+                (cs_pr * c_pts * p60) -
+                (gc_pen * p60) +
+                (gk_p * p60) +
+                (bps_p * p60) +
+                (defcon_pts * p60)
+            ) * 0.88
+            gw_xpts_cols[f"GW{g_num}"] = np.where(m_c == 0, 0.0, val).round(2)
+
+        for col_k, col_v in gw_xpts_cols.items():
+            df[col_k] = col_v
+
+        if f"GW{int(active_plan_gw)}" in df.columns:
+            df['xPts'] = df[f"GW{int(active_plan_gw)}"]
+
+        col_pitch, col_list = st.columns([1.28, 1.22])
         with col_pitch:
             full_html = (p_css + p_body + p_js_1 + p_js_2).replace("__PITCH_DATA__", pitch_state_json)
             components.html(full_html, height=520 + (int(active_plan_gw) % 2))
 
-
-
         with col_list:
-            st.markdown("<div style='background:#00ff87;color:#000;padding:6px 10px;border-radius:8px;font-weight:900;font-size:13px;margin-bottom:6px;'>📋 Players List (Tap Header to Sort)</div>", unsafe_allow_html=True)
             pl_f1, pl_f2, pl_f3 = st.columns([1.4, 1, 1])
             with pl_f1:
-                pl_q = st.text_input("Search", placeholder="Name...", label_visibility="collapsed", key="side_pl_q")
+                pl_q = st.text_input("Search", placeholder="🔍 Search...", label_visibility="collapsed", key="side_pl_q")
             with pl_f2:
                 pl_pos = st.selectbox("Pos", ["ALL", "GKP", "DEF", "MID", "FWD"], label_visibility="collapsed", key="side_pl_pos")
             with pl_f3:
-                pl_max = st.selectbox("Price", [16.0, 12.0, 10.0, 8.5, 7.0, 6.0, 5.0, 4.5], format_func=lambda x: "All £" if x == 16.0 else f"≤{x}", label_visibility="collapsed", key="side_pl_max")
+                pl_max = st.selectbox("Price", [16.0, 12.0, 10.0, 8.5, 7.0, 6.0, 5.0, 4.5], format_func=lambda x: "All £" if x == 16.0 else f"≤£{x}", label_visibility="collapsed", key="side_pl_max")
 
             side_df = df[df['Price'] <= pl_max].copy()
             if pl_pos != "ALL":
@@ -866,21 +930,34 @@ render();
             if pl_q.strip():
                 ql = pl_q.strip().lower()
                 side_df = side_df[side_df['web_name'].str.lower().str.contains(ql, na=False) | side_df['Team'].str.lower().str.contains(ql, na=False)]
-            side_df['Player_Info'] = side_df['web_name'] + " (" + side_df['Pos'] + "/" + side_df['Team'] + ")"
-            side_show = side_df.sort_values(by='xPts', ascending=False)[['Player_Info', 'Plan_Fix', 'Price', 'total_points', 'xPts']].copy()
-            side_show.columns = ['Name', f'GW{active_plan_gw}', '£', 'pts', 'xPts']
 
-            st.dataframe(
-                side_show,
-                use_container_width=True,
-                hide_index=True,
-                height=435,
-                column_config={
-                    "£": st.column_config.NumberColumn("£", format="%.1f"),
-                    "pts": st.column_config.NumberColumn("pts", format="%d"),
-                    "xPts": st.column_config.NumberColumn("xPts", format="%.2f"),
-                }
-            )
+            gw_col_names = [f"GW{g}" for g in plan_gws]
+            side_df['Avg'] = side_df[gw_col_names].mean(axis=1).round(2)
+            side_df['Player_£'] = side_df['web_name'] + " (" + side_df['Pos'] + " £" + side_df['Price'].astype(str) + "m)"
+
+            disp_cols = ['Player_£', 'Avg'] + gw_col_names
+            side_show = side_df.sort_values(by='Avg', ascending=False)[disp_cols].head(50).copy()
+            side_show.rename(columns={'Player_£': 'Player £'}, inplace=True)
+
+            def style_solio_cell(val):
+                try:
+                    v = float(val)
+                except Exception:
+                    return ""
+                if v <= 0.1:
+                    return "background-color:#4a151b;color:#ff8a8a;font-weight:700;"
+                if v >= 5.5:
+                    return "background-color:#7c4324;color:#ffffff;font-weight:800;"
+                if v >= 4.7:
+                    return "background-color:#573424;color:#f3f4f6;font-weight:700;"
+                if v >= 3.8:
+                    return "background-color:#262d3d;color:#d1d5db;"
+                return "background-color:#1e293b;color:#93c5fd;"
+
+            styled_side = side_show.style.map(style_solio_cell, subset=['Avg'] + gw_col_names).format({c: "{:.2f}" for c in ['Avg'] + gw_col_names})
+            st.dataframe(styled_side, use_container_width=True, hide_index=True, height=465)
+
+
 
 
         st.write("")
