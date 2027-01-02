@@ -1015,13 +1015,14 @@ render();
 
             gw_col_names = []
             all_k = list(t_strength.keys())
-
             for idx_g, g_num in enumerate(plan_gws):
                 col_n = f"GW{g_num}"
                 gw_col_names.append(col_n)
                 gm = fx_tmp[fx_tmp['ev_clean'] == g_num]
 
                 att_m_map, xgc_m_map, cnt_m_map = {}, {}, {}
+                for t_idx, (tid_i, my_str) in enumerate(t_strength.items()):
+                    m_rows = gm[(gm['team_h'] == tid_i) | (gm['team_a'] == tid_i)]
                     if len(m_rows) > 0:
                         a_tot, gc_tot = 0.0, 0.0
                         for _, mr in m_rows.iterrows():
@@ -1036,7 +1037,7 @@ render();
                             a_tot += (my_str / max(opp_str, 0.75)) * fdr_a * ha_a
                             gc_tot += 1.38 * (opp_str / max(my_str, 0.75)) * fdr_d * ha_d
                         att_m_map[tid_i], xgc_m_map[tid_i], cnt_m_map[tid_i] = a_tot, gc_tot, len(m_rows)
-
+                    else:
                         oid = all_k[(t_idx + idx_g + 1) % len(all_k)]
                         opp_str = t_strength.get(oid, 1.0)
                         ih = ((t_idx + idx_g) % 2 == 0)
@@ -1050,11 +1051,9 @@ render();
                 r_xgc = np.array([xgc_m_map.get(t, 1.38) for t in team_ids])
                 r_cnt = np.array([cnt_m_map.get(t, 1) for t in team_ids])
 
-                # Poisson Clean Sheet ও Goals Conceded হিসাব
                 cs_prob = np.where(r_cnt == 0, 0.0, np.clip(np.exp(-r_xgc), 0.04, 0.56))
                 gc_pen = np.where(np.isin(pos_arr, ['GKP', 'DEF']), np.maximum(0.0, (r_xgc - 0.85) * 0.42), 0.0)
 
-                # অ্যাটাকিং স্কেলিং (Cap সহ যাতে অবাস্তব বেশি না হয়)
                 eff_att = np.clip(r_att, 0.55, 1.55)
                 proj_g = xg_base * eff_att * r_cnt
                 proj_a = xa_base * eff_att * r_cnt
@@ -1076,7 +1075,6 @@ render();
                 side_df[col_n] = np.where(r_cnt == 0, 0.0, gw_val).round(2)
 
 
-            side_df['Avg'] = side_df[gw_col_names].mean(axis=1).round(2)
             side_df['Player_£'] = side_df['web_name'] + " (" + side_df['Pos'] + " £" + side_df['Price'].astype(str) + "m)"
 
             disp_cols = ['Player_£', 'Avg'] + gw_col_names
