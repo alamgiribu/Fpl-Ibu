@@ -1027,9 +1027,10 @@ render();
                     if len(m_rows) > 0:
                         a_tot, gc_tot = 0.0, 0.0
                         for _, mr in m_rows.iterrows():
+                        for _, mr in m_rows.iterrows():
                             ih = (int(mr['team_h']) == tid_i)
-                            oid = int(mr['a_id'] if ih else mr['h_id'])
-                            fd = int(mr.get('team_h_difficulty' if ih else 'team_a_difficulty', 3) or 3)
+                            oid = int(mr['team_a'] if ih else mr['team_h'])
+
                             opp_str = t_strength.get(oid, 1.0)
                             fdr_a = {1: 1.30, 2: 1.15, 3: 1.00, 4: 0.85, 5: 0.72}.get(fd, 1.0)
                             fdr_d = {1: 0.65, 2: 0.82, 3: 1.00, 4: 1.22, 5: 1.45}.get(fd, 1.0)
