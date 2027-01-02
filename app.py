@@ -371,10 +371,7 @@ def load_user_squad(clean_id):
         calc_live -= picks_res['entry_history'].get('event_transfers_cost', 0)
 
 
-               if calc_live > 0 or is_gw_live:
-        p_left = sum(1 for pid in sim_starters if live_map.get(pid, {}).get('mins', 0) == 0)
-        c_left = live_map.get(effective_cap, {}).get('mins', 0) == 0
-        p_left = sum(1 for pid in sim_starters if live_map.get(pid, {}).get('mins', 0) == 0)
+                p_left = sum(1 for pid in sim_starters if live_map.get(pid, {}).get('mins', 0) == 0)
         c_left = live_map.get(effective_cap, {}).get('mins', 0) == 0
         players_left_str = f"{p_left}{' + (C)' if c_left else ''}"
 
@@ -391,7 +388,7 @@ def load_user_squad(clean_id):
                 overall_rank = max(1, min(est_live_rank, total_managers))
     except Exception:
         pass
-
+    
    
 
 
