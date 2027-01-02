@@ -686,8 +686,45 @@ function resetLocal(){ ST = JSON.parse(JSON.stringify({squad: INIT.squad, starte
 render();
 </script>"""
 
-        full_html = (p_css + p_body + p_js_1 + p_js_2).replace("__PITCH_DATA__", pitch_state_json)
-        components.html(full_html, height=510)
+        col_pitch, col_list = st.columns([1.45, 1.0])
+        with col_pitch:
+            full_html = (p_css + p_body + p_js_1 + p_js_2).replace("__PITCH_DATA__", pitch_state_json)
+            components.html(full_html, height=520)
+
+        with col_list:
+            st.markdown("<div style='background:#00ff87;color:#000;padding:6px 10px;border-radius:8px;font-weight:900;font-size:13px;margin-bottom:6px;'>📋 Players List (Tap Header to Sort)</div>", unsafe_allow_html=True)
+            pl_f1, pl_f2, pl_f3 = st.columns([1.4, 1, 1])
+            with pl_f1:
+                pl_q = st.text_input("Search", placeholder="Name...", label_visibility="collapsed", key="side_pl_q")
+            with pl_f2:
+                pl_pos = st.selectbox("Pos", ["ALL", "GKP", "DEF", "MID", "FWD"], label_visibility="collapsed", key="side_pl_pos")
+            with pl_f3:
+                pl_max = st.selectbox("Price", [16.0, 12.0, 10.0, 8.5, 7.0, 6.0, 5.0, 4.5], format_func=lambda x: "All £" if x == 16.0 else f"≤{x}", label_visibility="collapsed", key="side_pl_max")
+
+            side_df = df[df['Price'] <= pl_max].copy()
+            if pl_pos != "ALL":
+                side_df = side_df[side_df['Pos'] == pl_pos]
+            if pl_q.strip():
+                ql = pl_q.strip().lower()
+                side_df = side_df[side_df['web_name'].str.lower().str.contains(ql, na=False) | side_df['Team'].str.lower().str.contains(ql, na=False)]
+
+            side_df['Player_Info'] = side_df['web_name'] + " (" + side_df['Pos'] + "/" + side_df['Team'] + ")"
+            side_show = side_df.sort_values(by='xPts', ascending=False)[['Player_Info', 'Own_%', 'Price', 'total_points', 'xPts']].copy()
+            side_show.columns = ['Name', '%', '£', 'pts', 'xPts']
+
+            st.dataframe(
+                side_show,
+                use_container_width=True,
+                hide_index=True,
+                height=435,
+                column_config={
+                    "%": st.column_config.NumberColumn("%", format="%.1f%%"),
+                    "£": st.column_config.NumberColumn("£", format="%.1f"),
+                    "pts": st.column_config.NumberColumn("pts", format="%d"),
+                    "xPts": st.column_config.NumberColumn("xPts", format="%.2f"),
+                }
+            )
+
     else:
         st.info("💡 Enter your **FPL Team ID** in the box above and click the green **Enter** button to load your live squad, rank & EO%!")
 
