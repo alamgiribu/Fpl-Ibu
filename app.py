@@ -143,6 +143,8 @@ df['PPG'] = df['points_per_game'].round(1)
 
 import os, time
 
+import os, time
+
 df['GW_Net'] = (df['transfers_in_event'] - df['transfers_out_event']).astype(int)
 df['Total_In'] = df['transfers_in'].astype(int)
 df['Total_Out'] = df['transfers_out'].astype(int)
@@ -150,21 +152,11 @@ df['Total_Out'] = df['transfers_out'].astype(int)
 valid_net = df['GW_Net'] * 0.80
 own_pct = df['Own_%'].values
 
-rise_threshold = np.where(
-    own_pct < 2.0, 115000.0 + (own_pct * 15000.0),
-    np.where(own_pct < 10.0, 125000.0 + (own_pct * 12000.0), 160000.0 + (own_pct * 10000.0))
-)
-fall_threshold = np.where(
-    own_pct < 2.0, 75000.0 + (own_pct * 12000.0),
-    np.where(own_pct < 10.0, 85000.0 + (own_pct * 10000.0), 110000.0 + (own_pct * 8500.0))
-)
+rise_threshold = np.where(own_pct < 2.0, 115000.0 + (own_pct * 15000.0), np.where(own_pct < 10.0, 125000.0 + (own_pct * 12000.0), 160000.0 + (own_pct * 10000.0)))
+fall_threshold = np.where(own_pct < 2.0, 75000.0 + (own_pct * 12000.0), np.where(own_pct < 10.0, 85000.0 + (own_pct * 10000.0), 110000.0 + (own_pct * 8500.0)))
 
 remaining_net = valid_net - (df['cost_change_event'] * np.where(valid_net >= 0, rise_threshold, fall_threshold))
-target_progress = np.where(
-    remaining_net >= 0,
-    (remaining_net / rise_threshold) * 100.0,
-    (remaining_net / fall_threshold) * 100.0
-)
+target_progress = np.where(remaining_net >= 0, (remaining_net / rise_threshold) * 100.0, (remaining_net / fall_threshold) * 100.0)
 
 is_locked = (df['status'] == 'u') | (np.abs(df['cost_change_event']) >= 3)
 df['Target_Pct'] = np.where(is_locked, 0.0, target_progress).round(1)
@@ -196,12 +188,9 @@ rem_to_100 = np.maximum(100.0 - np.abs(df['Target_Pct']), 0.0)
 hr_speed = np.abs(df['Per_Hr'])
 hrs_needed = np.where(hr_speed > 0.01, rem_to_100 / hr_speed, 999.0)
 
-df['Prediction_Time'] = np.where(
-    is_locked, "Locked",
-    np.where(
-        (np.abs(df['Target_Pct']) >= 97.5) | ((np.abs(df['Target_Pct']) >= 88.0) & (hrs_needed <= 18.0)),
-        "🔥 Tonight",
-        np.where(hrs_needed <= 42.0, "⏳ Tomorrow", ">2 days")
+df['Prediction_Time'] = np.where(is_locked, "Locked", np.where((np.abs(df['Target_Pct']) >= 97.5) | ((np.abs(df['Target_Pct']) >= 88.0) & (hrs_needed <= 18.0)), "🔥 Tonight", np.where(hrs_needed <= 42.0, "⏳ Tomorrow", ">2 days")))
+
+
     
 
 played_gws = max(curr_gw, 1)
