@@ -371,7 +371,7 @@ def load_user_squad(clean_id):
         calc_live -= picks_res['entry_history'].get('event_transfers_cost', 0)
 
 
-                p_left = sum(1 for pid in sim_starters if live_map.get(pid, {}).get('mins', 0) == 0)
+        p_left = sum(1 for pid in sim_starters if live_map.get(pid, {}).get('mins', 0) == 0)
         c_left = live_map.get(effective_cap, {}).get('mins', 0) == 0
         players_left_str = f"{p_left}{' + (C)' if c_left else ''}"
 
