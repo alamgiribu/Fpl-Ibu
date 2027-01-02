@@ -567,35 +567,21 @@ if nav_choice == "⚽ My Team":
                 load_user_squad(st.session_state.loaded_team_id)
                 st.rerun()
 
-        if st.session_state.ai_suggestion is not None:
-            sug = st.session_state.ai_suggestion
-            if len(sug['sold']) == 0:
-                st.success(f"✅ Your squad is already optimal for GW {next_gw}!")
-            else:
-                st.markdown(f"<div class='ai-box'><b>🤖 AI Transfer Suggestion (GW {next_gw}):</b><br><br>", unsafe_allow_html=True)
-                for s_p, b_p in zip(sug['sold'], sug['bought']):
-                    st.write(f"❌ **SELL:** {s_p['web_name']} ({s_p['Team']}, £{s_p['Price']}m | {s_p['xPts']} xPts) ➡️ ✅ **BUY:** {b_p['web_name']} ({b_p['Team']}, £{b_p['Price']}m | {b_p['xPts']} xPts) | **+{round(b_p['xPts'] - s_p['xPts'], 2)} xPts**")
-                st.markdown("</div>", unsafe_allow_html=True)
-                cy, cn = st.columns(2)
-                with cy:
-                    if st.button("✅ Confirm AI Transfer", use_container_width=True, type="primary"):
-                        n_tr = len(sug['sold'])
-                        st.session_state.squad_ids = sug['new_squad_ids']
-                        st.session_state.starter_ids = sug['new_starter_ids']
-                        st.session_state.bench_ids = [x for x in st.session_state.squad_ids if x not in st.session_state.starter_ids]
-                        st.session_state.bank_bal = round(st.session_state.bank_bal + sum(p['Price'] for p in sug['sold']) - sum(p['Price'] for p in sug['bought']), 1)
-                        apply_transfer_cost(n_tr)
-                        if st.session_state.cap_id not in st.session_state.starter_ids:
-                            st.session_state.cap_id = st.session_state.starter_ids[0]
-                        if st.session_state.vc_id not in st.session_state.starter_ids:
-                            st.session_state.vc_id = st.session_state.starter_ids[1]
-                        st.session_state.ai_suggestion = None
-                        st.session_state.view_gw = next_gw
-                        st.rerun()
-                with cn:
-                    if st.button("❌ Cancel", use_container_width=True):
-                        st.session_state.ai_suggestion = None
-                        st.rerun()
+        nav_l, nav_c, nav_r = st.columns([1.2, 2, 1.2])
+        with nav_l:
+            if st.button(f"◀️ GW {curr_gw} (Live)", disabled=(active_plan_gw <= curr_gw), use_container_width=True):
+                st.session_state.view_gw -= 1
+                st.session_state.ai_suggestion = None
+                st.rerun()
+        with nav_c:
+            mode_txt = "🔴 LIVE POINTS" if active_plan_gw == curr_gw else "📅 NEXT GW PLAN (xPts)"
+            st.markdown(f"<div class='gw-banner'>🏟️ GW {active_plan_gw} • {mode_txt}</div>", unsafe_allow_html=True)
+        with nav_r:
+            if st.button(f"GW {active_plan_gw + 1} (Next) ▶️", disabled=(active_plan_gw >= 38), use_container_width=True):
+                st.session_state.view_gw += 1
+                st.session_state.ai_suggestion = None
+                st.rerun()
+
 
         nav_l, nav_c, nav_r = st.columns([1.2, 2, 1.2])
         # নির্বাচিত active_plan_gw অনুযায়ী তাৎক্ষণিক Fixture ও xPts আপডেট
