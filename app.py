@@ -828,18 +828,34 @@ elif nav_choice == "🔴 Live Score":
                     t_df = df[df['team'] == tid].copy()
                     t_df['live_mins'] = t_df['id'].map(lambda i: gw_live_dict.get(i, {}).get('mins', 0))
                     t_df['live_pts'] = t_df['id'].map(lambda i: gw_live_dict.get(i, {}).get('pts', 0))
-                    played = t_df[t_df['live_mins'] > 0].sort_values(by=['live_mins', 'live_pts'], ascending=[False, False])
-                    return played.head(11), played.iloc[11:]
+                    t_df['sq_num'] = pd.to_numeric(t_df.get('squad_number', 99), errors='coerce').fillna(99)
+
+                    played = t_df[t_df['live_mins'] > 0].copy()
+                    if played.empty:
+                        return pd.DataFrame(), pd.DataFrame()
+
+                    # অফিশিয়াল স্টার্টিং XI (সর্বোচ্চ মিনিট খেলা ১১ জন, সমান হলে স্কোয়াড নম্বর অনুযায়ী)
+                    played_sorted = played.sort_values(by=['live_mins', 'sq_num'], ascending=[False, True])
+                    xi = played_sorted.head(11).sort_values(by=['element_type', 'sq_num', 'id'])
+                    subs = played_sorted.iloc[11:].sort_values(by=['live_mins', 'sq_num'], ascending=[False, True])
+                    return xi, subs
 
                 h_xi, h_subs = get_official_xi_and_subs(h_id)
                 a_xi, a_subs = get_official_xi_and_subs(a_id)
 
                 if h_xi.empty and a_xi.empty:
-                    st.warning("⏳ Waiting for official match lineup data to sync from FPL server...")
+                    st.warning("⏳ Waiting for official match lineup data from FPL...")
                 else:
-                    def render_pitch_rows(xi_df, is_away=False):
+                    def render_official_fpl_pitch(xi_df, is_away=False):
+                        # অফিশিয়াল FPL ফর্মেশন হিসাব (DEF-MID-FWD)
+                        d_cnt = int((xi_df['Pos'] == 'DEF').sum())
+                        m_cnt = int((xi_df['Pos'] == 'MID').sum())
+                        f_cnt = int((xi_df['Pos'] == 'FWD').sum())
+                        fpl_formation = f"{d_cnt}-{m_cnt}-{f_cnt}"
+
                         pos_order = ['FWD', 'MID', 'DEF', 'GKP'] if is_away else ['GKP', 'DEF', 'MID', 'FWD']
-                        rows_html = ""
+                        rows_html = f"<div style='text-align:center;font-size:10px;color:#00ff87;font-weight:900;letter-spacing:0.5px;margin-bottom:3px;'>OFFICIAL FPL FORMATION: {fpl_formation}</div>"
+
                         for pos in pos_order:
                             p_list = xi_df[xi_df['Pos'] == pos]
                             if p_list.empty:
@@ -859,14 +875,15 @@ elif nav_choice == "🔴 Live Score":
                                     icons += "🟥"
                                 if st_p['bonus'] > 0:
                                     icons += f"<span style='background:#ffe659;color:#000;border-radius:3px;padding:0 3px;font-size:9px;margin-left:2px;'>+{st_p['bonus']}B</span>"
-                                cards += f'<div style="flex:1;max-width:80px;background:#1a1f2c;border:1px solid #333c52;border-radius:8px;padding:4px 2px;text-align:center;margin:2px;"><div style="font-size:9px;color:#ff9f43;font-weight:800;">{st_p["mins"]}\'</div><div style="font-size:11px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:1px 0;">{p["web_name"]}</div><div style="background:#283044;color:#00ff87;font-weight:900;font-size:12px;border-radius:4px;padding:1px 0;">{st_p["pts"]}</div><div style="font-size:10px;min-height:13px;margin-top:2px;">{icons}</div></div>'
+                                cards += f'<div style="flex:1;max-width:78px;background:#1a1f2c;border:1px solid #333c52;border-radius:8px;padding:4px 2px;text-align:center;margin:2px;"><div style="font-size:9px;color:#ff9f43;font-weight:800;">{st_p["mins"]}\'</div><div style="font-size:11px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:1px 0;">{p["web_name"]}</div><div style="background:#283044;color:#00ff87;font-weight:900;font-size:12px;border-radius:4px;padding:1px 0;">{st_p["pts"]}</div><div style="font-size:10px;min-height:13px;margin-top:2px;">{icons}</div></div>'
                             rows_html += f"<div style='display:flex;justify-content:center;margin:3px 0;'>{cards}</div>"
                         return rows_html
 
-                    h_rows = render_pitch_rows(h_xi, is_away=False)
-                    a_rows = render_pitch_rows(a_xi, is_away=True)
-                    full_match_pitch = f'<div style="background:linear-gradient(180deg,#4e7a51 0%,#5c8d5f 50%,#4e7a51 100%);border:2px solid rgba(255,255,255,0.4);border-radius:14px;padding:10px 6px;font-family:sans-serif;"><div style="text-align:center;font-size:11px;font-weight:900;color:#fff;background:rgba(0,0,0,0.4);padding:3px;border-radius:6px;margin-bottom:4px;">🏠 {h_team}</div>{h_rows}<div style="border-top:2px dashed rgba(255,255,255,0.5);margin:8px 0;"></div>{a_rows}<div style="text-align:center;font-size:11px;font-weight:900;color:#fff;background:rgba(0,0,0,0.4);padding:3px;border-radius:6px;margin-top:4px;">✈️ {a_team}</div></div>'
-                    components.html(full_match_pitch, height=700, scrolling=True)
+                    h_rows = render_official_fpl_pitch(h_xi, is_away=False)
+                    a_rows = render_official_fpl_pitch(a_xi, is_away=True)
+                    full_match_pitch = f'<div style="background:linear-gradient(180deg,#157a3c 0%,#1f9d4e 50%,#157a3c 100%);border:2px solid rgba(255,255,255,0.4);border-radius:14px;padding:10px 6px;font-family:sans-serif;"><div style="text-align:center;font-size:11px;font-weight:900;color:#fff;background:rgba(55,0,60,0.85);padding:4px;border-radius:6px;margin-bottom:4px;">🏠 {h_team}</div>{h_rows}<div style="border-top:2px dashed rgba(255,255,255,0.5);margin:8px 0;"></div>{a_rows}<div style="text-align:center;font-size:11px;font-weight:900;color:#fff;background:rgba(55,0,60,0.85);padding:4px;border-radius:6px;margin-top:4px;">✈️ {a_team}</div></div>'
+                    components.html(full_match_pitch, height=710, scrolling=True)
+
 
                     all_subs = pd.concat([h_subs, a_subs])
                     if not all_subs.empty:
