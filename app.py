@@ -613,22 +613,92 @@ if nav_choice == "⚽ My Team":
         df['CS_Mult'] = df['team'].map(cs_d).fillna(1.0)
         df['Match_Cnt'] = df['team'].map(cnt_d).fillna(1)
 
-        base_g = (df['expected_goals'] / (df['90s'] + 1.5)) + np.where(pd.to_numeric(df.get('penalties_order', 99), errors='coerce').fillna(99) == 1, 0.10, 0.0)
-        base_a = df['expected_assists'] / (df['90s'] + 1.5)
+        # ১. Poisson Goal & Clean Sheet Odds ইঞ্জিন (FPL Review স্টাইল ক্যালিব্রেশন)
+        # প্রতিপক্ষের ডিফেন্স ও অ্যাটাকিং শক্তির সাপেক্ষে দলগত প্রত্যাশিত গোল (Team xG) ও গোল হজম (Team xGC)
+        league_avg_goals = 1.48
+        team_xg_map, team_xgc_map = {}, {}
+
+        for _, tm_row in teams.iterrows():
+            tid = int(tm_row['id'])
+            m_sub = gw_fx_sub[(gw_fx_sub['team_h'] == tid) | (gw_fx_sub['team_a'] == tid)]
+            if len(m_sub) == 0:
+                team_xg_map[tid], team_xgc_map[tid] = 0.0, 0.0
+            else:
+                tot_txg, tot_txgc = 0.0, 0.0
+                for _, mr in m_sub.iterrows():
+                    ih = (int(mr['team_h']) == tid)
+                    oid = int(mr['team_a'] if ih else mr['team_h'])
+                    # Home advantage (~1.14x) এবং Away factor (~0.88x)
+                    ha_att = 1.14 if ih else 0.88
+                    ha_def = 0.86 if ih else 1.15
+                    my_att = team_att_map.get(tid, 1.0)
+                    my_def = team_def_map.get(tid, 1.0)
+                    opp_att = team_att_map.get(oid, 1.0)
+                    opp_def = team_def_map.get(oid, 1.0)
+
+                    tot_txg += league_avg_goals * my_att * opp_def * ha_att
+                    tot_txgc += league_avg_goals * opp_att * my_def * ha_def
+                team_xg_map[tid] = tot_txg
+                team_xgc_map[tid] = tot_txgc
+
+        df['Team_xG'] = df['team'].map(team_xg_map).fillna(1.35)
+        df['Team_xGC'] = df['team'].map(team_xgc_map).fillna(1.35)
+
+        # ২. Poisson Clean Sheet Probability: P(0 goals) = exp(-Team_xGC)
+        poisson_cs_prob = np.where(df['Match_Cnt'] == 0, 0.0, np.exp(-df['Team_xGC']))
+        # ২+ গোল হজমের পেনাল্টি (-1 pt per 2 goals conceded for GKP/DEF)
+        goals_conceded_pen = np.where(df['Pos'].isin(['GKP', 'DEF']), np.maximum(0.0, (df['Team_xGC'] - 0.85) * 0.45), 0.0)
+
+        # ৩. প্লেয়ারের ব্যক্তিগত গোল ও অ্যাসিস্ট শেয়ার + পেনাল্টি ও সেট-পিস বুস্ট
+        pen_ord = pd.to_numeric(df.get('penalties_order', 99), errors='coerce').fillna(99)
+        set_ord = pd.to_numeric(df.get('corners_and_indirect_freekicks_order', 99), errors='coerce').fillna(99)
+
+        pen_boost = np.where(pen_ord == 1, 0.13, np.where(pen_ord == 2, 0.03, 0.0))
+        set_boost = np.where(set_ord == 1, 0.05, np.where(set_ord == 2, 0.02, 0.0))
+
+        # সিজন xG/90 এবং সাম্প্রতিক ফর্মের ভারসাম্য
+        hist_xg90 = df['expected_goals'] / (df['90s'] + 1.8)
+        hist_xa90 = df['expected_assists'] / (df['90s'] + 1.8)
+
+        # দলের মোট xG এর সাথে প্লেয়ারের ব্যক্তিগত হারের সমন্বয়
+        team_scale = np.clip(df['Team_xG'] / (league_avg_goals * np.maximum(df['Match_Cnt'], 1)), 0.55, 1.55)
+        proj_goals = ((hist_xg90 * team_scale) + pen_boost) * df['Match_Cnt']
+        proj_assists = ((hist_xa90 * team_scale) + set_boost) * df['Match_Cnt']
+
+        # ৪. পজিশন অনুযায়ী পয়েন্ট ও বোনাস (BPS) হিসাব
         g_pts = df['Pos'].map({'GKP': 6, 'DEF': 6, 'MID': 5, 'FWD': 4})
         c_pts = df['Pos'].map({'GKP': 4, 'DEF': 4, 'MID': 1, 'FWD': 0})
-        cs_p = np.clip((df['CS_%'] / 100.0) * df['CS_Mult'], 0.03, 0.60)
-        p60 = np.clip((df['xMins_Prob'] - 0.18) / 0.80, 0.0, 0.94)
+        p60 = np.clip((df['xMins_Prob'] - 0.16) / 0.82, 0.0, 0.95)
 
-        dyn_xpts = (
+        exp_bps_pts = np.clip(
+            (proj_goals * 1.15) + (proj_assists * 0.80) + (poisson_cs_prob * np.where(df['Pos'].isin(['GKP', 'DEF']), 0.65, 0.15)),
+            0.0, 1.35
+        )
+        gk_saves_pts = np.where(df['Pos'] == 'GKP', np.clip(df['Team_xGC'] * 0.52, 0.25, 1.10), 0.0)
+        defcon_pts = df['xDefCon'] * 0.42
+
+        raw_poisson_xpts = (
             ((df['xMins_Prob'] + p60) * df['Match_Cnt']) +
-            (base_g * df['Att_Mult'] * g_pts * df['xMins_Prob']) +
-            (base_a * df['Att_Mult'] * 3.0 * df['xMins_Prob']) +
-            (cs_p * c_pts * p60 * df['Match_Cnt']) +
-            (np.where(df['Pos'] == 'GKP', 0.65, 0.0) * p60 * df['Match_Cnt']) +
-            (df['xDefCon'] * 0.35 * p60 * df['Match_Cnt'])
-        ) * 0.88
-        df['xPts'] = np.where(df['Match_Cnt'] == 0, 0.0, dyn_xpts).round(2)
+            (proj_goals * g_pts * df['xMins_Prob']) +
+            (proj_assists * 3.0 * df['xMins_Prob']) +
+            (poisson_cs_prob * c_pts * p60) -
+            (goals_conceded_pen * p60) +
+            (gk_saves_pts * p60) +
+            (exp_bps_pts * p60) +
+            (defcon_pts * p60)
+        )
+
+        # ৫. অফিশিয়াল FPL ep_next (যদি বর্তমান পরবর্তী GW হয়) এর সাথে ব্লেন্ড করা
+        ep_next_val = pd.to_numeric(df.get('ep_next', 0), errors='coerce').fillna(0.0)
+        if curr_plan_gw == next_gw:
+            final_xpts = np.where(ep_next_val > 0, (0.72 * raw_poisson_xpts) + (0.28 * ep_next_val), raw_poisson_xpts)
+        else:
+            final_xpts = raw_poisson_xpts
+
+        df['xPts'] = np.where(df['Match_Cnt'] == 0, 0.0, final_xpts).round(2)
+
+
+
 
 
 
