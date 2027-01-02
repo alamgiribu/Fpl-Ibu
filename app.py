@@ -145,12 +145,27 @@ df['GW_In'] = df['transfers_in_event'].astype(int)
 df['GW_Out'] = df['transfers_out_event'].astype(int)
 df['GW_Net'] = (df['GW_In'] - df['GW_Out']).astype(int)
 df['GW_Change'] = (df['cost_change_event'] / 10.0).round(1)
-df['Season_Change'] = (df['cost_change_start'] / 10.0).round(1)
 
+# Official Transfer Velocity থেকে Progress % ক্যালকুলেশন (+100% = Rise, -100% = Fall)
+own_pct = df['Own_%'].values
+rise_target = np.maximum(55000.0 + (own_pct * 8500.0), 60000.0)
+fall_target = np.maximum(45000.0 + (own_pct * 7000.0), 50000.0)
 
+# ইতিমধ্যে GW-তে প্রাইস চেঞ্জ হয়ে থাকলে তা বাদ দিয়ে বাকি প্রোগ্রেস হিসাব করা
+adj_net = df['GW_Net'] - (df['cost_change_event'] * np.where(df['GW_Net'] >= 0, rise_target, fall_target))
+raw_prog = np.where(adj_net >= 0, (adj_net / rise_target) * 100.0, (adj_net / fall_target) * 100.0)
 
+is_locked = (df['status'] == 'u') | (np.abs(df['cost_change_event']) >= 3)
+df['Progress_Pct'] = np.where(is_locked, 0.0, raw_prog).round(1)
 
-
+# +100% হলে Rise আইকন, -100% হলে Fall আইকন
+df['Predicted_Status'] = np.where(
+    is_locked, "🔒 Locked",
+    np.where(df['Progress_Pct'] >= 100.0, "🟢 ▲ Rise",
+             np.where(df['Progress_Pct'] <= -100.0, "🔴 ▼ Fall",
+                      np.where(df['Progress_Pct'] >= 75.0, "📈 Near Rise",
+                               np.where(df['Progress_Pct'] <= -75.0, "📉 Near Fall", "➖ Stable"))))
+)
 
     
 
@@ -814,8 +829,8 @@ elif nav_choice == "📋 All Players":
     )
 
 elif nav_choice == "💰 Price Changes":
-    st.subheader(f"💰 Official FPL Price Changes & Live Net Transfers (GW {curr_gw})")
-    st.caption("100% Official FPL API Data • Shows confirmed GW price changes and live net transfer volume.")
+    st.subheader(f"💰 FPL Price Change Tracker — Status, Progress & Predicted (GW {curr_gw})")
+    st.caption("Progress ≥ +100% = 🟢 ▲ Rise  |  Progress ≤ -100% = 🔴 ▼ Fall")
 
     p_search = st.text_input("🔍 Search player or team...", placeholder="e.g. Salah, Isak, ARS...")
     df_price = df.copy()
@@ -826,72 +841,52 @@ elif nav_choice == "💰 Price Changes":
             df_price['Team'].str.lower().str.contains(pq, na=False)
         ]
 
-    # ১. ইতিমধ্যেই এই GW-তে যাদের দাম বেড়েছে বা কমেছে (Official Confirmed)
-    changed_df = df_price[df_price['GW_Change'] != 0].sort_values(by=['GW_Change', 'GW_Net'], ascending=[False, False])
-    if not changed_df.empty:
-        st.markdown("#### ✅ Confirmed Official Price Changes (This GW)")
-        ch_show = changed_df[['web_name', 'Pos', 'Team', 'Price', 'GW_Change', 'Season_Change', 'Own_%', 'GW_Net']].copy()
-        ch_show.columns = ['Player', 'Pos', 'Team', 'Current Price', 'GW Change', 'Season Change', 'Own%', 'GW Net']
-        st.dataframe(
-            ch_show,
-            use_container_width=True,
-            hide_index=True,
-            height=260,
-            column_config={
-                "Current Price": st.column_config.NumberColumn("Current Price", format="£%.1fm"),
-                "GW Change": st.column_config.NumberColumn("GW Change", format="%+.1fm"),
-                "Season Change": st.column_config.NumberColumn("Season Change", format="%+.1fm"),
-                "Own%": st.column_config.NumberColumn("Own%", format="%.1f%%"),
-                "GW Net": st.column_config.NumberColumn("GW Net", format="%+d"),
-            }
-        )
-    else:
-        st.info(f"ℹ️ No official price changes recorded yet in GW {curr_gw}.")
+    # অফিশিয়াল স্ট্যাটাস ম্যাপিং
+    status_icon_map = {'a': '✅ Fit', 'd': '⚠️ 75%', 'i': '🚑 Inj', 's': '🟥 Sus', 'u': '❌ Unav', 'n': '⛔ Loan'}
+    df_price['Fit_Status'] = df_price['status'].map(status_icon_map).fillna('✅ Fit')
 
-    st.divider()
-
-    # ২. অফিশিয়াল লাইভ নেট ট্রান্সফার (সবচেয়ে বেশি কেনা ও বিক্রি হওয়া প্লেয়ার)
     c1, c2 = st.columns(2)
     with c1:
-        st.write("📈 **Most Transferred In (Official GW Net)**")
-        risers = df_price[df_price['GW_Net'] > 0].sort_values(by='GW_Net', ascending=False)[[
-            'web_name', 'Pos', 'Team', 'Price', 'Own_%', 'GW_In', 'GW_Out', 'GW_Net', 'GW_Change'
+        st.write("🟢 **▲ Price Risers (+100% = Rise)**")
+        risers = df_price[df_price['Progress_Pct'] > 0].sort_values(by=['Progress_Pct', 'GW_Net'], ascending=[False, False])[[
+            'web_name', 'Team', 'Price', 'Fit_Status', 'Progress_Pct', 'Predicted_Status'
         ]].head(30).copy()
-        risers.columns = ['Player', 'Pos', 'Team', 'Price', 'Own%', 'In', 'Out', 'Net', 'GW £']
+        risers['Bar'] = risers['Progress_Pct'].clip(0, 100)
+        risers = risers[['web_name', 'Team', 'Price', 'Fit_Status', 'Progress_Pct', 'Bar', 'Predicted_Status']]
+        risers.columns = ['Player', 'Team', 'Price', 'Status', 'Progress %', 'Progress', 'Predicted']
         st.dataframe(
             risers,
             use_container_width=True,
             hide_index=True,
-            height=560,
+            height=620,
             column_config={
                 "Price": st.column_config.NumberColumn("Price", format="£%.1fm"),
-                "Own%": st.column_config.NumberColumn("Own%", format="%.1f%%"),
-                "In": st.column_config.NumberColumn("In", format="%d"),
-                "Out": st.column_config.NumberColumn("Out", format="%d"),
-                "Net": st.column_config.NumberColumn("Net", format="%+d"),
-                "GW £": st.column_config.NumberColumn("GW £", format="%+.1fm"),
+                "Progress %": st.column_config.NumberColumn("Progress %", format="%+.1f%%"),
+                "Progress": st.column_config.ProgressColumn("Progress", format="%.0f%%", min_value=0, max_value=100),
             }
         )
+
     with c2:
-        st.write("📉 **Most Transferred Out (Official GW Net)**")
-        fallers = df_price[df_price['GW_Net'] < 0].sort_values(by='GW_Net', ascending=True)[[
-            'web_name', 'Pos', 'Team', 'Price', 'Own_%', 'GW_In', 'GW_Out', 'GW_Net', 'GW_Change'
+        st.write("🔴 **▼ Price Fallers (-100% = Fall)**")
+        fallers = df_price[df_price['Progress_Pct'] < 0].sort_values(by=['Progress_Pct', 'GW_Net'], ascending=[True, True])[[
+            'web_name', 'Team', 'Price', 'Fit_Status', 'Progress_Pct', 'Predicted_Status'
         ]].head(30).copy()
-        fallers.columns = ['Player', 'Pos', 'Team', 'Price', 'Own%', 'In', 'Out', 'Net', 'GW £']
+        fallers['Bar'] = fallers['Progress_Pct'].abs().clip(0, 100)
+        fallers = fallers[['web_name', 'Team', 'Price', 'Fit_Status', 'Progress_Pct', 'Bar', 'Predicted_Status']]
+        fallers.columns = ['Player', 'Team', 'Price', 'Status', 'Progress %', 'Progress', 'Predicted']
         st.dataframe(
             fallers,
             use_container_width=True,
             hide_index=True,
-            height=560,
+            height=620,
             column_config={
                 "Price": st.column_config.NumberColumn("Price", format="£%.1fm"),
-                "Own%": st.column_config.NumberColumn("Own%", format="%.1f%%"),
-                "In": st.column_config.NumberColumn("In", format="%d"),
-                "Out": st.column_config.NumberColumn("Out", format="%d"),
-                "Net": st.column_config.NumberColumn("Net", format="%+d"),
-                "GW £": st.column_config.NumberColumn("GW £", format="%+.1fm"),
+                "Progress %": st.column_config.NumberColumn("Progress %", format="%+.1f%%"),
+                "Progress": st.column_config.ProgressColumn("Progress", format="%.0f%%", min_value=0, max_value=100),
             }
         )
+
+
 
 
 
