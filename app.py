@@ -768,21 +768,22 @@ render();
                     "xPts": st.column_config.NumberColumn("xPts", format="%.2f"),
                 }
             )
-        st.markdown("<div style='background:#161922;border:1px solid #2e3446;border-radius:12px;padding:10px 14px;margin-top:10px;'><div style='font-size:14px;font-weight:900;color:#00ff87;'>⚡ FPL Review Style Squad & Bench Optimizer</div><div style='font-size:11px;color:#a0a8c0;'>Optimizes Starting XI, Captaincy & Bench Order (1→2→3) across 4 Risk Tolerance Modes</div></div>", unsafe_allow_html=True)
+        st.markdown("<div style='background:#161922;border:1px solid #2e3446;border-radius:12px;padding:10px 14px;margin-top:10px;margin-bottom:6px;'><div style='font-size:14px;font-weight:900;color:#00ff87;'>⚡ FPL Review Style Auto-Optimizer</div><div style='font-size:11px;color:#a0a8c0;'>Tap any risk mode below to instantly optimize Starting XI, Captaincy & Bench Order (1→2→3)</div></div>", unsafe_allow_html=True)
 
-        opt_c1, opt_c2 = st.columns([2.1, 0.9])
-        with opt_c1:
-            risk_mode = st.radio(
-                "Risk Variant",
-                ["🔒 Low Risk", "🛡️ Default", "⚡ Risk", "🔥 High Risk"],
-                horizontal=True,
-                label_visibility="collapsed",
-                key="opt_risk_variant"
-            )
-        with opt_c2:
-            run_opt_btn = st.button("🚀 Optimize XI & Bench", type="primary", use_container_width=True)
+        risk_mode = st.radio(
+            "Risk Variant",
+            ["🔒 Low Risk", "🛡️ Default", "⚡ Risk", "🔥 High Risk"],
+            horizontal=True,
+            index=None,
+            label_visibility="collapsed",
+            key="opt_risk_variant"
+        )
 
-        if run_opt_btn:
+        if 'last_opt_mode' not in st.session_state:
+            st.session_state.last_opt_mode = None
+
+        if risk_mode and risk_mode != st.session_state.last_opt_mode:
+            st.session_state.last_opt_mode = risk_mode
             sq_df = df[df['id'].isin(st.session_state.squad_ids)].copy()
 
             safety_bonus = (sq_df['xMins_Prob'] * 1.2) + (np.minimum(sq_df['Own_%'], 50.0) / 50.0 * 0.9) + (sq_df['xDefCon'] * 0.3)
@@ -831,6 +832,7 @@ render();
             st.session_state.vc_id = opt_vc_id
             st.session_state.view_gw = next_gw
             st.rerun()
+
 
     else:
         st.info("💡 Enter your **FPL Team ID** in the box above and click the green **Enter** button to load your live squad, rank & EO%!")
