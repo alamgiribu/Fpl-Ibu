@@ -598,19 +598,52 @@ if nav_choice == "⚽ My Team":
                         st.rerun()
 
         nav_l, nav_c, nav_r = st.columns([1.2, 2, 1.2])
-        with nav_l:
-            if st.button(f"◀️ GW {curr_gw} (Live)", disabled=(active_plan_gw <= curr_gw), use_container_width=True):
-                st.session_state.view_gw -= 1
-                st.session_state.ai_suggestion = None
-                st.rerun()
-        with nav_c:
-            mode_txt = "🔴 LIVE POINTS" if active_plan_gw == curr_gw else "📅 NEXT GW PLAN (xPts)"
-            st.markdown(f"<div class='gw-banner'>🏟️ GW {active_plan_gw} • {mode_txt}</div>", unsafe_allow_html=True)
-        with nav_r:
-            if st.button(f"GW {active_plan_gw + 1} (Next) ▶️", disabled=(active_plan_gw >= 38), use_container_width=True):
-                st.session_state.view_gw += 1
-                st.session_state.ai_suggestion = None
-                st.rerun()
+        # নির্বাচিত active_plan_gw অনুযায়ী তাৎক্ষণিক Fixture ও xPts আপডেট
+        fixtures['ev_int'] = pd.to_numeric(fixtures['event'], errors='coerce').fillna(0).astype(int)
+        gw_opp_now, gw_fdr_now, att_m_now, cs_m_now, m_cnt_now = {}, {}, {}, {}, {}
+        for _, t in teams.iterrows():
+            tid = int(t['id'])
+            gm = fixtures[(fixtures['ev_int'] == int(active_plan_gw)) & ((fixtures['team_h'] == tid) | (fixtures['team_a'] == tid))]
+            if len(gm) == 0:
+                gw_opp_now[tid], gw_fdr_now[tid], att_m_now[tid], cs_m_now[tid], m_cnt_now[tid] = "BLANK", 5, 0.0, 0.0, 0
+            else:
+                opps, fdrs, ta, tc = [], [], 0.0, 0.0
+                for _, m in gm.iterrows():
+                    ih = (int(m['team_h']) == tid)
+                    oid = int(m['team_a'] if ih else m['team_h'])
+                    fd = int(m['team_h_difficulty'] if ih else m['team_a_difficulty'])
+                    fa = {1: 1.38, 2: 1.20, 3: 1.00, 4: 0.80, 5: 0.62}.get(fd, 1.0)
+                    fc = {1: 1.42, 2: 1.22, 3: 1.00, 4: 0.78, 5: 0.58}.get(fd, 1.0)
+                    ta += ((1.12 if ih else 0.88) / max(team_def_map.get(oid, 1.0), 0.72)) * fa
+                    tc += ((1.14 if ih else 0.86) / max(team_att_map.get(oid, 1.0), 0.72)) * fc
+                    opps.append(f"{team_map.get(oid, 'OPP')}({'H' if ih else 'A'})")
+                    fdrs.append(fd)
+                gw_opp_now[tid] = "/".join(opps)
+                gw_fdr_now[tid] = round(sum(fdrs) / len(fdrs))
+                att_m_now[tid], cs_m_now[tid], m_cnt_now[tid] = ta, tc, len(gm)
+
+        df['Plan_Fix'] = df['team'].map(gw_opp_now).fillna("-")
+        df['Plan_FDR'] = df['team'].map(gw_fdr_now).fillna(3)
+        df['Att_Mult'] = df['team'].map(att_m_now).fillna(1.0)
+        df['CS_Mult'] = df['team'].map(cs_m_now).fillna(1.0)
+        df['Match_Cnt'] = df['team'].map(m_cnt_now).fillna(1)
+
+        eff_xg_now = (smooth_xg90 + pen_xg_boost) * df['Att_Mult']
+        eff_xa_now = smooth_xa90 * df['Att_Mult']
+        adj_cs_now = np.clip((df['CS_%'] / 100.0) * df['CS_Mult'], 0.03, 0.58)
+        exp_bon_now = np.clip((eff_xg_now * 1.15) + (eff_xa_now * 0.85) + (adj_cs_now * 0.45), 0.0, 1.10)
+        new_xpts = (
+            (app_pts * df['Match_Cnt']) +
+            (eff_xg_now * goal_pts * df['xMins_Prob']) +
+            (eff_xa_now * 3.0 * df['xMins_Prob']) +
+            (adj_cs_now * cs_pts * prob_60_plus * df['Match_Cnt']) +
+            (save_pts * prob_60_plus * df['Match_Cnt']) +
+            (exp_bon_now * prob_60_plus * df['Match_Cnt']) +
+            (df['xDefCon'] * 0.35 * prob_60_plus * df['Match_Cnt'])
+        ) * 0.85
+        df['xPts'] = np.where(df['Match_Cnt'] == 0, 0.0, new_xpts).round(2)
+
+
 
         l_map = st.session_state.get('live_map', {})
         all_players_list = []
@@ -774,10 +807,9 @@ render();
             if pl_q.strip():
                 ql = pl_q.strip().lower()
                 side_df = side_df[side_df['web_name'].str.lower().str.contains(ql, na=False) | side_df['Team'].str.lower().str.contains(ql, na=False)]
-
             side_df['Player_Info'] = side_df['web_name'] + " (" + side_df['Pos'] + "/" + side_df['Team'] + ")"
-            side_show = side_df.sort_values(by='xPts', ascending=False)[['Player_Info', 'Own_%', 'Price', 'total_points', 'xPts']].copy()
-            side_show.columns = ['Name', '%', '£', 'pts', 'xPts']
+            side_show = side_df.sort_values(by='xPts', ascending=False)[['Player_Info', 'Plan_Fix', 'Price', 'total_points', 'xPts']].copy()
+            side_show.columns = ['Name', f'GW{active_plan_gw}', '£', 'pts', 'xPts']
 
             st.dataframe(
                 side_show,
@@ -785,12 +817,13 @@ render();
                 hide_index=True,
                 height=435,
                 column_config={
-                    "%": st.column_config.NumberColumn("%", format="%.1f%%"),
                     "£": st.column_config.NumberColumn("£", format="%.1f"),
                     "pts": st.column_config.NumberColumn("pts", format="%d"),
                     "xPts": st.column_config.NumberColumn("xPts", format="%.2f"),
                 }
             )
+
+
         st.write("")
         risk_mode = st.radio(
             "Risk Variant",
