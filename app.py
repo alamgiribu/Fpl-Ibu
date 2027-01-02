@@ -375,19 +375,24 @@ def load_user_squad(clean_id):
         players_left_str = f"{p_left}{' + (C)' if c_left else ''}"
 
                if calc_live > 0 or is_gw_live:
+        p_left = sum(1 for pid in sim_starters if live_map.get(pid, {}).get('mins', 0) == 0)
+        c_left = live_map.get(effective_cap, {}).get('mins', 0) == 0
+        players_left_str = f"{p_left}{' + (C)' if c_left else ''}"
+
+        if calc_live > 0 or is_gw_live:
             live_gw_pts = calc_live
-            # বর্তমান অফিশিয়াল ওভারঅল পয়েন্ট ক্যালকুলেশন (আগের GW পয়েন্ট + এই GW লাইভ পয়েন্ট)
             prev_total_pts = past_gws[-2].get('total_points', 0) if len(past_gws) >= 2 else 0
             if prev_total_pts > 0:
                 overall_pts = prev_total_pts + live_gw_pts
 
-            # যদি ম্যাচ এখন লাইভ চলে এবং অফিশিয়াল র‍্যাঙ্ক এখনো আপডেট না হয়ে থাকে
             if is_gw_live and prev_rank > 0:
                 pts_diff = live_gw_pts - avg_gw_score
-                # Log-normal rank sensitivity (র‍্যাঙ্ক অনুযায়ী বাস্তবসম্মত পরিবর্তন)
                 rank_factor = np.clip(pts_diff * 0.022, -0.65, 0.65)
                 est_live_rank = int(prev_rank * np.exp(-rank_factor))
                 overall_rank = max(1, min(est_live_rank, total_managers))
+    except Exception:
+        pass
+
 
     except Exception:
         pass
