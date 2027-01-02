@@ -141,54 +141,71 @@ df['Own_%'] = pd.to_numeric(df['selected_by_percent'], errors='coerce').fillna(0
 df['Form'] = df['form'].round(1)
 df['PPG'] = df['points_per_game'].round(1)
 
-import os, time
-
-import os, time
+import os, time, re
 
 df['GW_Net'] = (df['transfers_in_event'] - df['transfers_out_event']).astype(int)
 df['Total_In'] = df['transfers_in'].astype(int)
 df['Total_Out'] = df['transfers_out'].astype(int)
 
-valid_net = df['GW_Net'] * 0.80
-own_pct = df['Own_%'].values
+@st.cache_data(ttl=300)
+def fetch_livefpl_prices():
+    try:
+        r = requests.get("https://livefpl.net", headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
+        if r.status_code == 200:
+            tables = pd.read_html(r.text)
+            if tables:
+                return tables[0]
+    except Exception:
+        pass
+    return pd.DataFrame()
 
-rise_threshold = np.where(own_pct < 2.0, 115000.0 + (own_pct * 15000.0), np.where(own_pct < 10.0, 125000.0 + (own_pct * 12000.0), 160000.0 + (own_pct * 10000.0)))
-fall_threshold = np.where(own_pct < 2.0, 75000.0 + (own_pct * 12000.0), np.where(own_pct < 10.0, 85000.0 + (own_pct * 10000.0), 110000.0 + (own_pct * 8500.0)))
+live_pc_df = fetch_livefpl_prices()
+used_live_source = False
 
-remaining_net = valid_net - (df['cost_change_event'] * np.where(valid_net >= 0, rise_threshold, fall_threshold))
-target_progress = np.where(remaining_net >= 0, (remaining_net / rise_threshold) * 100.0, (remaining_net / fall_threshold) * 100.0)
+if not live_pc_df.empty and len(live_pc_df) > 20:
+    try:
+        # LiveFPL টেবিল থেকে প্লেয়ারের নাম, Progress % ও Hourly গতি ম্যাপ করা
+        live_pc_df.columns = [str(c).strip() for c in live_pc_df.columns]
+        name_col = live_pc_df.columns[0]
+        prog_col = [c for c in live_pc_df.columns if 'Target' in c or 'Progress' in c or '%' in c][0]
+        hr_cols = [c for c in live_pc_df.columns if 'Hour' in c or 'hr' in c.lower() or 'Change' in c]
+        hr_col = hr_cols[0] if hr_cols else None
+
+        prog_map, hr_map = {}, {}
+        for _, row in live_pc_df.iterrows():
+            raw_n = str(row[name_col]).split('(')[0].strip().lower()
+            p_val = float(re.sub(r'[^\d\.\-]', '', str(row[prog_col])) or 0.0)
+            h_val = float(re.sub(r'[^\d\.\-]', '', str(row[hr_col])) or 0.0) if hr_col else 0.0
+            prog_map[raw_n] = p_val
+            hr_map[raw_n] = h_val
+
+        df['Target_Pct'] = df['web_name'].str.lower().map(prog_map).fillna(0.0).round(1)
+        df['Per_Hr'] = df['web_name'].str.lower().map(hr_map).fillna(0.0).round(2)
+        if df['Target_Pct'].abs().sum() > 100:
+            used_live_source = True
+    except Exception:
+        used_live_source = False
+
+if not used_live_source:
+    # ব্যাকআপ ফর্মুলা (যদি LiveFPL সার্ভার ব্যস্ত থাকে)
+    valid_net = df['GW_Net'] * 0.78
+    own_pct = df['Own_%'].values
+    rise_threshold = np.where(own_pct < 2.0, 120000.0 + (own_pct * 16000.0), np.where(own_pct < 10.0, 135000.0 + (own_pct * 13000.0), 175000.0 + (own_pct * 11000.0)))
+    fall_threshold = np.where(own_pct < 2.0, 80000.0 + (own_pct * 13000.0), np.where(own_pct < 10.0, 90000.0 + (own_pct * 11000.0), 120000.0 + (own_pct * 9000.0)))
+    remaining_net = valid_net - (df['cost_change_event'] * np.where(valid_net >= 0, rise_threshold, fall_threshold))
+    target_progress = np.where(remaining_net >= 0, (remaining_net / rise_threshold) * 100.0, (remaining_net / fall_threshold) * 100.0)
+    is_locked = (df['status'] == 'u') | (np.abs(df['cost_change_event']) >= 3)
+    df['Target_Pct'] = np.where(is_locked, 0.0, target_progress).round(1)
+    df['Per_Hr'] = (df['Target_Pct'] / 48.0).round(2)
 
 is_locked = (df['status'] == 'u') | (np.abs(df['cost_change_event']) >= 3)
-df['Target_Pct'] = np.where(is_locked, 0.0, target_progress).round(1)
-
-snap_file = "fpl_price_snapshot.csv"
-now_ts = time.time()
-per_hr_pct = np.zeros(len(df))
-
-if os.path.exists(snap_file):
-    try:
-        old_snap = pd.read_csv(snap_file)
-        old_ts = float(old_snap['ts'].iloc[0])
-        hrs_diff = max((now_ts - old_ts) / 3600.0, 0.25)
-        old_map = dict(zip(old_snap['id'], old_snap['Target_Pct']))
-        prev_pct = df['id'].map(old_map).fillna(df['Target_Pct'])
-        per_hr_pct = ((df['Target_Pct'] - prev_pct) / hrs_diff).round(2)
-        if (now_ts - old_ts) >= 3600:
-            df[['id', 'Target_Pct']].assign(ts=now_ts).to_csv(snap_file, index=False)
-    except Exception:
-        df[['id', 'Target_Pct']].assign(ts=now_ts).to_csv(snap_file, index=False)
-else:
-    df[['id', 'Target_Pct']].assign(ts=now_ts).to_csv(snap_file, index=False)
-
-gw_elapsed_hrs = max((curr_gw % 1 + 1) * 36.0, 24.0)
-est_hr = (df['Target_Pct'] / gw_elapsed_hrs).round(2)
-df['Per_Hr'] = np.where(per_hr_pct != 0, per_hr_pct, est_hr)
-
 rem_to_100 = np.maximum(100.0 - np.abs(df['Target_Pct']), 0.0)
 hr_speed = np.abs(df['Per_Hr'])
 hrs_needed = np.where(hr_speed > 0.01, rem_to_100 / hr_speed, 999.0)
 
-df['Prediction_Time'] = np.where(is_locked, "Locked", np.where((np.abs(df['Target_Pct']) >= 97.5) | ((np.abs(df['Target_Pct']) >= 88.0) & (hrs_needed <= 18.0)), "🔥 Tonight", np.where(hrs_needed <= 42.0, "⏳ Tomorrow", ">2 days")))
+df['Prediction_Time'] = np.where(is_locked, "Locked", np.where((np.abs(df['Target_Pct']) >= 98.0) | ((np.abs(df['Target_Pct']) >= 90.0) & (hrs_needed <= 18.0)), "🔥 Tonight", np.where(hrs_needed <= 42.0, "⏳ Tomorrow", ">2 days")))
+
+
 
 
     
