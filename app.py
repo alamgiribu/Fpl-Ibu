@@ -107,7 +107,7 @@ nav_choice = st.radio(
 defaults = [
     ('loaded_team_id', ''), ('squad_ids', []), ('starter_ids', []), ('bench_ids', []),
     ('cap_id', None), ('vc_id', None), ('bank_bal', 0.0), ('manager_info', None),
-    ('ai_suggestion', None), ('view_gw', next_gw), ('free_transfers', 0),
+    ('ai_suggestion', None), ('view_gw', curr_gw), ('free_transfers', 0),
     ('transfer_hit', 0), ('user_leagues', []), ('selected_league_id', None),
     ('selected_league_name', ''), ('live_map', {}), ('auto_sub_notes', [])
 ]
@@ -115,8 +115,8 @@ for k, v in defaults:
     if k not in st.session_state:
         st.session_state[k] = v
 
-if st.session_state.view_gw < next_gw:
-    st.session_state.view_gw = next_gw
+if st.session_state.view_gw < curr_gw:
+    st.session_state.view_gw = curr_gw
 active_plan_gw = st.session_state.view_gw
 
 team_map = dict(zip(teams['id'], teams['short_name']))
@@ -141,33 +141,40 @@ df['Own_%'] = pd.to_numeric(df['selected_by_percent'], errors='coerce').fillna(0
 df['Form'] = df['form'].round(1)
 df['PPG'] = df['points_per_game'].round(1)
 
+# Accurate Price Change Model (Wildcard Discount + Ownership Tiers + Price Lock)
 df['GW_Net'] = (df['transfers_in_event'] - df['transfers_out_event']).astype(int)
 df['Total_In'] = df['transfers_in'].astype(int)
 df['Total_Out'] = df['transfers_out'].astype(int)
-df['Total_Net'] = (df['Total_In'] - df['Total_Out']).astype(int)
 
-active_owners = np.maximum((df['Own_%'] / 100.0) * total_managers, 12000.0)
-rise_threshold = np.maximum(active_owners * 0.088 + 22000.0, 42000.0)
-fall_threshold = np.maximum(active_owners * 0.072 + 18000.0, 35000.0)
-effective_net = df['GW_Net'] - (df['cost_change_event'] * np.where(df['GW_Net'] >= 0, rise_threshold, fall_threshold))
+valid_net = df['GW_Net'] * 0.82
+active_owners = np.maximum((df['Own_%'] / 100.0) * total_managers, 15000.0)
+
+rise_threshold = np.where(
+    df['Own_%'] < 5.0, 48000.0 + (active_owners * 0.14),
+    np.where(df['Own_%'] < 20.0, 65000.0 + (active_owners * 0.11), 95000.0 + (active_owners * 0.095))
+)
+fall_threshold = np.where(
+    df['Own_%'] < 5.0, 38000.0 + (active_owners * 0.11),
+    np.where(df['Own_%'] < 20.0, 52000.0 + (active_owners * 0.09), 75000.0 + (active_owners * 0.075))
+)
+
+remaining_net = valid_net - (df['cost_change_event'] * np.where(valid_net >= 0, rise_threshold, fall_threshold))
 target_progress = np.where(
-    effective_net >= 0,
-    (effective_net / rise_threshold) * 100.0,
-    (effective_net / fall_threshold) * 100.0
+    remaining_net >= 0,
+    (remaining_net / rise_threshold) * 100.0,
+    (remaining_net / fall_threshold) * 100.0
 )
-df['Target_Pct'] = target_progress.round(1)
-abs_prog = np.abs(target_progress)
-tonight_prob = 100.0 / (1.0 + np.exp(-0.11 * (abs_prog - 96.0)))
-df['Prob_%'] = np.where(
-    (df['status'] == 'u') | (np.abs(df['cost_change_event']) >= 3),
-    0,
-    np.clip(np.round(tonight_prob), 1, 99).astype(int)
-)
+
+is_locked = (df['status'] == 'u') | (np.abs(df['cost_change_event']) >= 3)
+df['Target_Pct'] = np.where(is_locked, 0.0, target_progress).round(1)
+abs_prog = np.abs(df['Target_Pct'])
+tonight_prob = 100.0 / (1.0 + np.exp(-0.14 * (abs_prog - 98.0)))
+df['Prob_%'] = np.where(is_locked, 0, np.clip(np.round(tonight_prob), 1, 99).astype(int))
 df['Price_Trend'] = np.where(
-    target_progress >= 96, "🔥 Tonight Rise",
-    np.where(target_progress >= 65, "📈 Rising",
-             np.where(target_progress <= -96, "❄️ Tonight Fall",
-                      np.where(target_progress <= -65, "📉 Falling", "➖ Stable")))
+    df['Target_Pct'] >= 98, "🔥 Tonight Rise",
+    np.where(df['Target_Pct'] >= 70, "📈 Rising",
+             np.where(df['Target_Pct'] <= -98, "❄️ Tonight Fall",
+                      np.where(df['Target_Pct'] <= -70, "📉 Falling", "➖ Stable")))
 )
 
 played_gws = max(curr_gw, 1)
@@ -415,7 +422,7 @@ def load_user_squad(clean_id):
     st.session_state.free_transfers = calc_ft
     st.session_state.transfer_hit = 0
     st.session_state.ai_suggestion = None
-    st.session_state.view_gw = next_gw
+    st.session_state.view_gw = curr_gw
     st.session_state.user_leagues = classic_leagues
     st.session_state.selected_league_id = None
     st.session_state.selected_league_name = ''
@@ -473,7 +480,7 @@ if nav_choice == "⚽ My Team":
 
         b1, b2 = st.columns([1, 1])
         with b1:
-            if st.button(f"🤖 AI Transfer Suggest (GW {active_plan_gw})", use_container_width=True, type="primary"):
+            if st.button(f"🤖 AI Transfer Suggest (GW {next_gw})", use_container_width=True, type="primary"):
                 ft_use = max(st.session_state.free_transfers, 1)
                 df_opt = df.reset_index(drop=True).copy()
                 n = len(df_opt)
@@ -514,9 +521,9 @@ if nav_choice == "⚽ My Team":
         if st.session_state.ai_suggestion is not None:
             sug = st.session_state.ai_suggestion
             if len(sug['sold']) == 0:
-                st.success(f"✅ Your squad is already optimal for GW {active_plan_gw}!")
+                st.success(f"✅ Your squad is already optimal for GW {next_gw}!")
             else:
-                st.markdown(f"<div class='ai-box'><b>🤖 AI Transfer Suggestion (GW {active_plan_gw}):</b><br><br>", unsafe_allow_html=True)
+                st.markdown(f"<div class='ai-box'><b>🤖 AI Transfer Suggestion (GW {next_gw}):</b><br><br>", unsafe_allow_html=True)
                 for s_p, b_p in zip(sug['sold'], sug['bought']):
                     st.write(f"❌ **SELL:** {s_p['web_name']} ({s_p['Team']}, £{s_p['Price']}m | {s_p['xPts']} xPts) ➡️ ✅ **BUY:** {b_p['web_name']} ({b_p['Team']}, £{b_p['Price']}m | {b_p['xPts']} xPts) | **+{round(b_p['xPts'] - s_p['xPts'], 2)} xPts**")
                 st.markdown("</div>", unsafe_allow_html=True)
@@ -534,6 +541,7 @@ if nav_choice == "⚽ My Team":
                         if st.session_state.vc_id not in st.session_state.starter_ids:
                             st.session_state.vc_id = st.session_state.starter_ids[1]
                         st.session_state.ai_suggestion = None
+                        st.session_state.view_gw = next_gw
                         st.rerun()
                 with cn:
                     if st.button("❌ Cancel", use_container_width=True):
@@ -542,14 +550,15 @@ if nav_choice == "⚽ My Team":
 
         nav_l, nav_c, nav_r = st.columns([1.2, 2, 1.2])
         with nav_l:
-            if st.button("◀️ Previous GW", disabled=(active_plan_gw <= next_gw), use_container_width=True):
+            if st.button(f"◀️ GW {curr_gw} (Live)", disabled=(active_plan_gw <= curr_gw), use_container_width=True):
                 st.session_state.view_gw -= 1
                 st.session_state.ai_suggestion = None
                 st.rerun()
         with nav_c:
-            st.markdown(f"<div class='gw-banner'>🏟️ GW {active_plan_gw} Pitch (Live Pts + EO%)</div>", unsafe_allow_html=True)
+            mode_txt = "🔴 LIVE POINTS" if active_plan_gw == curr_gw else "📅 NEXT GW PLAN (xPts)"
+            st.markdown(f"<div class='gw-banner'>🏟️ GW {active_plan_gw} • {mode_txt}</div>", unsafe_allow_html=True)
         with nav_r:
-            if st.button("Next GW ▶️", disabled=(active_plan_gw >= 38), use_container_width=True):
+            if st.button(f"GW {active_plan_gw + 1} (Next) ▶️", disabled=(active_plan_gw >= 38), use_container_width=True):
                 st.session_state.view_gw += 1
                 st.session_state.ai_suggestion = None
                 st.rerun()
@@ -587,12 +596,14 @@ if nav_choice == "⚽ My Team":
             'vc': int(st.session_state.vc_id) if st.session_state.vc_id else 0,
             'bank': float(st.session_state.bank_bal),
             'ft': int(st.session_state.free_transfers),
+            'is_curr_gw': (active_plan_gw == curr_gw),
             'gws': [active_plan_gw, min(active_plan_gw + 1, 38), min(active_plan_gw + 2, 38)],
             'teams': sorted(df['Team'].dropna().unique().tolist())
         })
 
         p_css = "<style>*{box-sizing:border-box;margin:0;padding:0;font-family:sans-serif}body{background:transparent;color:#fff;overflow-x:hidden}.top-bar{display:flex;justify-content:space-between;align-items:center;background:#1a1a2e;border:1px solid #333;border-radius:10px;padding:7px 12px;margin-bottom:6px;font-size:12px}.pill{background:#37003c;border:1px solid #00ff87;color:#00ff87;padding:3px 9px;border-radius:14px;font-weight:800;font-size:11px}.reset-mini{background:#2b2b40;color:#fff;border:1px solid #555;padding:4px 10px;border-radius:8px;font-size:11px;font-weight:700;cursor:pointer}.pitch{background:linear-gradient(180deg,#157a3c 0%,#1f9d4e 50%,#157a3c 100%);border:2px solid rgba(255,255,255,.35);border-radius:14px;padding:10px 4px;position:relative}.row{display:flex;justify-content:center;align-items:stretch;width:100%;margin:6px 0}.card{cursor:pointer;flex:1 1 0;max-width:19.4%;min-width:56px;background:rgba(18,22,33,.92);color:#fff;border-radius:8px;text-align:center;box-shadow:0 3px 6px rgba(0,0,0,.45);overflow:hidden;margin:2px;border:1.5px solid transparent;user-select:none}.card.selected{border-color:#ffe659;box-shadow:0 0 12px #ffe659;transform:scale(1.04)}.card.swap-target{border-color:#00ff87;box-shadow:0 0 10px rgba(0,255,135,.65)}.c-top{background:#37003c;color:#e0e0f0;font-size:9px;font-weight:700;padding:2px;display:flex;justify-content:center;align-items:center;gap:3px}.c-name{font-size:11px;font-weight:800;padding:4px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#fff;color:#111}.c-pts{font-size:10px;font-weight:900;padding:2px}.c-fix{font-size:9px;font-weight:800;padding:2px}.badge-c{background:#00ff87;color:#000;padding:0 4px;border-radius:3px;font-weight:900;font-size:9px}.badge-vc{background:#ffe659;color:#000;padding:0 4px;border-radius:3px;font-weight:900;font-size:9px}.bench{background:#131722;border-radius:12px;padding:7px 4px;margin-top:8px;border:1px solid #2d3348}.bench-lbl{color:#a0a8c0;font-size:10px;font-weight:800;text-align:center;margin-bottom:4px}.sub-banner{display:none;background:#37003c;border:1.5px solid #00ff87;border-radius:10px;padding:8px 12px;margin-bottom:6px;justify-content:space-between;align-items:center;font-size:12px;font-weight:700}.pop-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:999;justify-content:center;align-items:center;padding:14px}.pop-menu{background:#161b28;border:1.5px solid #00ff87;border-radius:14px;width:100%;max-width:290px;overflow:hidden}.pop-hdr{background:#37003c;padding:10px 14px;display:flex;justify-content:space-between;align-items:center}.pop-item{width:100%;background:transparent;border:none;border-bottom:1px solid #262d40;color:#fff;padding:12px 15px;text-align:left;font-size:13px;font-weight:700;cursor:pointer}.tr-sheet{display:none;position:fixed;inset:0;background:#0f131d;z-index:1000;flex-direction:column;padding:10px}.tr-top{display:flex;justify-content:space-between;align-items:center;padding-bottom:8px;border-bottom:1px solid #2a3142}.tr-filters{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:6px;margin:8px 0}.tr-inp{background:#1a2030;border:1px solid #3a4258;color:#fff;padding:7px 9px;border-radius:8px;font-size:12px;width:100%}.tr-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px}.tr-row{background:#181e2c;border:1px solid #2b3346;border-radius:10px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center;cursor:pointer}.fdr-pill{padding:2px 5px;border-radius:4px;font-size:9px;font-weight:800;margin-right:3px;display:inline-block}</style>"
-        p_body = '<div class="top-bar"><div><span class="pill" id="bankPill">£0.0m</span> <span class="pill" id="ftPill" style="border-color:#ffe659;color:#ffe659">1 FT</span></div><div style="font-weight:800;color:#fff" id="xptsPill">0.0 xPts</div><button class="reset-mini" onclick="resetLocal()">↺ Reset</button></div><div id="subBanner" class="sub-banner"><span id="subText">Tap player</span><button onclick="cancelSub()" style="background:#ff2882;color:#fff;border:none;border-radius:6px;padding:3px 9px;font-weight:800">Cancel</button></div><div id="pitchRoot"></div><div id="popBg" class="pop-bg" onclick="if(event.target===this)closePop()"><div class="pop-menu"><div class="pop-hdr"><div><div id="popName" style="font-weight:900;font-size:15px;color:#00ff87"></div><div id="popSub" style="font-size:11px;color:#ccc"></div></div><button onclick="closePop()" style="background:none;border:none;color:#fff;font-size:16px">✕</button></div><div id="popActions"></div></div></div><div id="trSheet" class="tr-sheet"><div class="tr-top"><div><div id="trTitle" style="font-size:16px;font-weight:900;color:#00ff87">Add Player</div><div id="trBudInfo" style="font-size:11px;color:#aaa"></div></div><button onclick="closeTr()" style="background:#262d40;color:#fff;border:none;border-radius:50%;width:30px;height:30px;font-weight:900">✕</button></div><div class="tr-filters"><input id="trQ" class="tr-inp" placeholder="Search..." oninput="renderTrList()"><select id="trTeam" class="tr-inp" onchange="renderTrList()"><option value="ALL">Team: All</option></select><select id="trSort" class="tr-inp" onchange="renderTrList()"><option value="xpts">Sort: xPts</option><option value="pts">Sort: Points</option><option value="price_hi">Price: High</option><option value="price_lo">Price: Low</option></select></div><div id="trList" class="tr-list"></div></div>'
+        p_body = '<div class="top-bar"><div><span class="pill" id="bankPill">£0.0m</span> <span class="pill" id="ftPill" style="border-color:#ffe659;color:#ffe659">1 FT</span></div><div style="font-weight:800;color:#fff" id="xptsPill">0.0 pts</div><button class="reset-mini" onclick="resetLocal()">↺ Reset</button></div><div id="subBanner" class="sub-banner"><span id="subText">Tap player</span><button onclick="cancelSub()" style="background:#ff2882;color:#fff;border:none;border-radius:6px;padding:3px 9px;font-weight:800">Cancel</button></div><div id="pitchRoot"></div><div id="popBg" class="pop-bg" onclick="if(event.target===this)closePop()"><div class="pop-menu"><div class="pop-hdr"><div><div id="popName" style="font-weight:900;font-size:15px;color:#00ff87"></div><div id="popSub" style="font-size:11px;color:#ccc"></div></div><button onclick="closePop()" style="background:none;border:none;color:#fff;font-size:16px">✕</button></div><div id="popActions"></div></div></div><div id="trSheet" class="tr-sheet"><div class="tr-top"><div><div id="trTitle" style="font-size:16px;font-weight:900;color:#00ff87">Add Player</div><div id="trBudInfo" style="font-size:11px;color:#aaa"></div></div><button onclick="closeTr()" style="background:#262d40;color:#fff;border:none;border-radius:50%;width:30px;height:30px;font-weight:900">✕</button></div><div class="tr-filters"><input id="trQ" class="tr-inp" placeholder="Search..." oninput="renderTrList()"><select id="trTeam" class="tr-inp" onchange="renderTrList()"><option value="ALL">Team: All</option></select><select id="trSort" class="tr-inp" onchange="renderTrList()"><option value="xpts">Sort: xPts</option><option value="pts">Sort: Points</option><option value="price_hi">Price: High</option><option value="price_lo">Price: Low</option></select></div><div id="trList" class="tr-list"></div></div>'
+
         p_js_1 = """<script>
 const INIT = __PITCH_DATA__;
 const PMAP = {}; INIT.players.forEach(p => PMAP[p.id] = p);
@@ -615,8 +626,13 @@ function render(){
   const hitTxt = ST.hit > 0 ? ' (-' + ST.hit + ' pts)' : '';
   document.getElementById('bankPill').innerText = '£' + ST.bank.toFixed(1) + 'm in bank';
   document.getElementById('ftPill').innerText = ST.ft + ' FT' + hitTxt;
-  let totX = 0; ST.starters.forEach(id => { const p = PMAP[id]; totX += p.xpts * (id === ST.cap ? 2 : 1); });
-  document.getElementById('xptsPill').innerText = 'Projected: ' + totX.toFixed(1) + ' xPts';
+  let totVal = 0;
+  ST.starters.forEach(id => {
+    const p = PMAP[id];
+    const mult = (id === ST.cap ? 2 : 1);
+    totVal += INIT.is_curr_gw ? (p.live_pts * mult) : (p.xpts * mult);
+  });
+  document.getElementById('xptsPill').innerText = INIT.is_curr_gw ? ('Live Pitch: ' + totVal + ' pts') : ('Projected: ' + totVal.toFixed(1) + ' xPts');
   const sb = document.getElementById('subBanner');
   if(subModeId){ sb.style.display = 'flex'; document.getElementById('subText').innerText = 'Swapping ' + PMAP[subModeId].name; } else { sb.style.display = 'none'; }
   const byPos = {GKP:[], DEF:[], MID:[], FWD:[]}; ST.starters.forEach(id => byPos[PMAP[id].pos].push(PMAP[id]));
@@ -625,10 +641,11 @@ function render(){
     const badge = p.id === ST.cap ? '<span class="badge-c">C</span>' : (p.id === ST.vc ? '<span class="badge-vc">VC</span>' : '');
     const mult = p.id === ST.cap ? 2 : 1;
     const bonusTxt = p.bonus > 0 ? ' (+' + p.bonus + 'B)' : '';
-    const ptsLabel = p.mins > 0 ? (p.live_pts * mult) + ' pts' + bonusTxt : p.xpts + ' xPts';
-    const ptsBg = p.mins > 0 ? 'background:#00ff87;color:#000;' : 'background:#1a1a2e;color:#00ff87;';
+    const ptsLabel = INIT.is_curr_gw ? ((p.live_pts * mult) + ' pts' + bonusTxt) : (p.xpts + ' xPts');
+    const ptsBg = (INIT.is_curr_gw && p.mins > 0) ? 'background:#00ff87;color:#000;' : 'background:#1a1a2e;color:#00ff87;';
     const topTxt = isBench ? p.pos + ' • EO ' + p.eo + '%' : p.team + ' • EO ' + p.eo + '%';
-    return '<div class="' + cls + '" onclick="onCardClick(' + p.id + ')"><div class="c-top">' + topTxt + ' ' + badge + '</div><div class="c-name">' + p.name + '</div><div class="c-pts" style="' + ptsBg + '">' + ptsLabel + '</div><div class="c-fix" style="' + fdrStyle(p.fdr) + '">' + p.fix + '</div></div>';
+    const bottomTxt = INIT.is_curr_gw ? (p.mins > 0 ? p.mins + ' mins' : 'Yet to play') : p.fix;
+    return '<div class="' + cls + '" onclick="onCardClick(' + p.id + ')"><div class="c-top">' + topTxt + ' ' + badge + '</div><div class="c-name">' + p.name + '</div><div class="c-pts" style="' + ptsBg + '">' + ptsLabel + '</div><div class="c-fix" style="' + fdrStyle(p.fdr) + '">' + bottomTxt + '</div></div>';
   };
   document.getElementById('pitchRoot').innerHTML = '<div class="pitch"><div class="row">' + byPos.GKP.map(p=>cardHtml(p,false)).join('') + '</div><div class="row">' + byPos.DEF.map(p=>cardHtml(p,false)).join('') + '</div><div class="row">' + byPos.MID.map(p=>cardHtml(p,false)).join('') + '</div><div class="row">' + byPos.FWD.map(p=>cardHtml(p,false)).join('') + '</div></div><div class="bench"><div class="bench-lbl">SUBSTITUTES</div><div class="row">' + ST.bench.map(id=>cardHtml(PMAP[id],true)).join('') + '</div></div>';
 }"""
@@ -689,6 +706,8 @@ render();
         components.html(full_html, height=510)
     else:
         st.info("💡 Enter your **FPL Team ID** in the box above and click the green **Enter** button to load your live squad, rank & EO%!")
+
+
 elif nav_choice == "🔴 Live Score":
     st.subheader(f"🔴 GW {curr_gw} Live Match Center & Bonus Points")
     gw_fixtures = fixtures[fixtures['event'] == curr_gw].copy()
@@ -771,6 +790,8 @@ elif nav_choice == "🏆 Leagues":
                 st.dataframe(pd.DataFrame(rows_lg), use_container_width=True, hide_index=True, height=620)
             except Exception:
                 st.error("⚠️ Unable to load league standings right now. Please try again.")
+
+
 elif nav_choice == "📋 All Players":
     st.subheader(f"📋 All {len(df)} FPL Players — Click Any Column Header to Sort")
     f1, f2, f3, f4 = st.columns([2, 1.2, 1, 1])
