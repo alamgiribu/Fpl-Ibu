@@ -768,7 +768,16 @@ render();
                     "xPts": st.column_config.NumberColumn("xPts", format="%.2f"),
                 }
             )
-        st.markdown("<div style='background:#161922;border:1px solid #2e3446;border-radius:12px;padding:10px 14px;margin-top:10px;margin-bottom:6px;'><div style='font-size:14px;font-weight:900;color:#00ff87;'>⚡ FPL Review Style Auto-Optimizer</div><div style='font-size:11px;color:#a0a8c0;'>Tap any risk mode below to instantly optimize Starting XI, Captaincy & Bench Order (1→2→3)</div></div>", unsafe_allow_html=True)
+                st.write("")
+        risk_mode = st.radio(
+            "Risk Variant",
+            ["🔒 Low Risk", "🛡️ Default", "⚡ Risk", "🔥 High Risk"],
+            horizontal=True,
+            index=None,
+            label_visibility="collapsed",
+            key="opt_risk_variant"
+        )
+
 
         risk_mode = st.radio(
             "Risk Variant",
