@@ -1022,15 +1022,12 @@ render();
                 gm = fx_tmp[fx_tmp['ev_clean'] == g_num]
 
                 att_m_map, xgc_m_map, cnt_m_map = {}, {}, {}
-                for t_idx, (tid_i, my_str) in enumerate(t_strength.items()):
-                    m_rows = gm[(gm['team_h'] == tid_i) | (gm['team_a'] == tid_i)]
                     if len(m_rows) > 0:
                         a_tot, gc_tot = 0.0, 0.0
                         for _, mr in m_rows.iterrows():
-                        for _, mr in m_rows.iterrows():
                             ih = (int(mr['team_h']) == tid_i)
                             oid = int(mr['team_a'] if ih else mr['team_h'])
-
+                            fd = int(mr.get('team_h_difficulty' if ih else 'team_a_difficulty', 3) or 3)
                             opp_str = t_strength.get(oid, 1.0)
                             fdr_a = {1: 1.30, 2: 1.15, 3: 1.00, 4: 0.85, 5: 0.72}.get(fd, 1.0)
                             fdr_d = {1: 0.65, 2: 0.82, 3: 1.00, 4: 1.22, 5: 1.45}.get(fd, 1.0)
@@ -1039,7 +1036,7 @@ render();
                             a_tot += (my_str / max(opp_str, 0.75)) * fdr_a * ha_a
                             gc_tot += 1.38 * (opp_str / max(my_str, 0.75)) * fdr_d * ha_d
                         att_m_map[tid_i], xgc_m_map[tid_i], cnt_m_map[tid_i] = a_tot, gc_tot, len(m_rows)
-                    else:
+
                         oid = all_k[(t_idx + idx_g + 1) % len(all_k)]
                         opp_str = t_strength.get(oid, 1.0)
                         ih = ((t_idx + idx_g) % 2 == 0)
