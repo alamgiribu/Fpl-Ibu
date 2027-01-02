@@ -1076,6 +1076,11 @@ render();
 
 
             side_df['Player_£'] = side_df['web_name'] + " (" + side_df['Pos'] + " £" + side_df['Price'].astype(str) + "m)"
+            side_df['Avg'] = side_df[gw_col_names].mean(axis=1).round(2)
+            side_df['Player_£'] = side_df['web_name'] + " (" + side_df['Pos'] + " £" + side_df['Price'].astype(str) + "m)"
+
+            disp_cols = ['Player_£', 'Avg'] + gw_col_names
+            side_show = side_df.sort_values(by='Avg', ascending=False)[disp_cols].head(50).copy()
 
             disp_cols = ['Player_£', 'Avg'] + gw_col_names
             side_show = side_df.sort_values(by='Avg', ascending=False)[disp_cols].head(50).copy()
