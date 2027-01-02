@@ -953,6 +953,102 @@ render();
 
         if f"GW{int(active_plan_gw)}" in df.columns:
             df['xPts'] = df[f"GW{int(active_plan_gw)}"]
+        # উভয় পাশে (Pitch ও List) হুবহু একই xPts দেখানোর জন্য মাস্টার ম্যাট্রিক্স সিঙ্ক
+        plan_gws = list(range(int(next_gw), min(int(next_gw) + 5, 39)))
+        fx_tmp = fixtures.copy()
+        fx_tmp['ev_clean'] = pd.to_numeric(fx_tmp['event'], errors='coerce').fillna(0).astype(int)
+
+        raw_str_map = {}
+        for _, tr in teams.iterrows():
+            tid_i = int(tr['id'])
+            s_h = float(tr.get('strength_overall_home', tr.get('strength', 3)) or 3)
+            s_a = float(tr.get('strength_overall_away', tr.get('strength', 3)) or 3)
+            raw_str_map[tid_i] = (s_h + s_a) / 2.0
+
+        mean_str = max(sum(raw_str_map.values()) / max(len(raw_str_map), 1), 0.1)
+        t_strength = {k: (v / mean_str) for k, v in raw_str_map.items()}
+
+        pos_arr = df['Pos'].values
+        team_ids = df['team'].astype(int).values
+        xmins_arr = df['xMins_Prob'].values
+        p60_arr = np.clip((xmins_arr - 0.16) / 0.82, 0.0, 0.95)
+
+        pen_o = pd.to_numeric(df.get('penalties_order', 99), errors='coerce').fillna(99).values
+        set_o = pd.to_numeric(df.get('corners_and_indirect_freekicks_order', 99), errors='coerce').fillna(99).values
+        p_boost = np.where(pen_o == 1, 0.12, np.where(pen_o == 2, 0.03, 0.0))
+        s_boost = np.where(set_o == 1, 0.04, np.where(set_o == 2, 0.01, 0.0))
+
+        form_mult = np.clip(0.85 + (df['Form'].values / 25.0), 0.75, 1.25)
+        xg_base = ((df['expected_goals'].values / (df['90s'].values + 2.0)) * form_mult) + p_boost
+        xa_base = ((df['expected_assists'].values / (df['90s'].values + 2.0)) * form_mult) + s_boost
+
+        g_pts_arr = np.where(pos_arr == 'FWD', 4.0, np.where(pos_arr == 'MID', 5.0, 6.0))
+        c_pts_arr = np.where(np.isin(pos_arr, ['GKP', 'DEF']), 4.0, np.where(pos_arr == 'MID', 1.0, 0.0))
+        dc_pts_arr = df['xDefCon'].values * 0.40
+        all_k = list(t_strength.keys())
+
+        for idx_g, g_num in enumerate(plan_gws):
+            col_n = f"GW{g_num}"
+            gm = fx_tmp[fx_tmp['ev_clean'] == g_num]
+            att_m_map, xgc_m_map, cnt_m_map = {}, {}, {}
+
+            for t_idx, (tid_i, my_str) in enumerate(t_strength.items()):
+                m_rows = gm[(gm['team_h'] == tid_i) | (gm['team_a'] == tid_i)]
+                if len(m_rows) > 0:
+                    a_tot, gc_tot = 0.0, 0.0
+                    for _, mr in m_rows.iterrows():
+                        ih = (int(mr['team_h']) == tid_i)
+                        oid = int(mr['team_a'] if ih else mr['team_h'])
+                        fd = int(mr.get('team_h_difficulty' if ih else 'team_a_difficulty', 3) or 3)
+                        opp_str = t_strength.get(oid, 1.0)
+                        fdr_a = {1: 1.30, 2: 1.15, 3: 1.00, 4: 0.85, 5: 0.72}.get(fd, 1.0)
+                        fdr_d = {1: 0.65, 2: 0.82, 3: 1.00, 4: 1.22, 5: 1.45}.get(fd, 1.0)
+                        ha_a = 1.12 if ih else 0.89
+                        ha_d = 0.88 if ih else 1.14
+                        a_tot += (my_str / max(opp_str, 0.75)) * fdr_a * ha_a
+                        gc_tot += 1.38 * (opp_str / max(my_str, 0.75)) * fdr_d * ha_d
+                    att_m_map[tid_i], xgc_m_map[tid_i], cnt_m_map[tid_i] = a_tot, gc_tot, len(m_rows)
+                else:
+                    oid = all_k[(t_idx + idx_g + 1) % len(all_k)]
+                    opp_str = t_strength.get(oid, 1.0)
+                    ih = ((t_idx + idx_g) % 2 == 0)
+                    ha_a = 1.12 if ih else 0.89
+                    ha_d = 0.88 if ih else 1.14
+                    att_m_map[tid_i] = (my_str / max(opp_str, 0.75)) * ha_a
+                    xgc_m_map[tid_i] = 1.38 * (opp_str / max(my_str, 0.75)) * ha_d
+                    cnt_m_map[tid_i] = 1
+
+            r_att = np.array([att_m_map.get(t, 1.0) for t in team_ids])
+            r_xgc = np.array([xgc_m_map.get(t, 1.38) for t in team_ids])
+            r_cnt = np.array([cnt_m_map.get(t, 1) for t in team_ids])
+
+            cs_prob = np.where(r_cnt == 0, 0.0, np.clip(np.exp(-r_xgc), 0.04, 0.56))
+            gc_pen = np.where(np.isin(pos_arr, ['GKP', 'DEF']), np.maximum(0.0, (r_xgc - 0.85) * 0.42), 0.0)
+            eff_att = np.clip(r_att, 0.55, 1.55)
+            proj_g = xg_base * eff_att * r_cnt
+            proj_a = xa_base * eff_att * r_cnt
+
+            bps_est = np.clip((proj_g * 1.10) + (proj_a * 0.75) + (cs_prob * np.where(np.isin(pos_arr, ['GKP', 'DEF']), 0.60, 0.12)), 0.0, 1.25)
+            gk_saves = np.where(pos_arr == 'GKP', np.clip(r_xgc * 0.48, 0.25, 1.00), 0.0)
+
+            gw_val = (
+                ((xmins_arr + p60_arr) * r_cnt) +
+                (proj_g * g_pts_arr * xmins_arr) +
+                (proj_a * 3.0 * xmins_arr) +
+                (cs_prob * c_pts_arr * p60_arr) -
+                (gc_pen * p60_arr) +
+                (gk_saves * p60_arr) +
+                (bps_est * p60_arr) +
+                (dc_pts_arr * p60_arr)
+            ) * 0.87
+
+            df[col_n] = np.where(r_cnt == 0, 0.0, gw_val).round(2)
+
+        # পিচ এবং অপ্টিমাইজারের xPts কে বর্তমান নির্বাচিত GW এর সাথে হুবহু সিঙ্ক করা
+        active_col = f"GW{int(active_plan_gw)}"
+        if active_col in df.columns:
+            df['xPts'] = df[active_col]
+
 
         col_pitch, col_list = st.columns([1.28, 1.22])
         with col_pitch:
