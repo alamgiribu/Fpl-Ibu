@@ -768,7 +768,7 @@ render();
                     "xPts": st.column_config.NumberColumn("xPts", format="%.2f"),
                 }
             )
-                st.write("")
+        st.write("")
         risk_mode = st.radio(
             "Risk Variant",
             ["🔒 Low Risk", "🛡️ Default", "⚡ Risk", "🔥 High Risk"],
