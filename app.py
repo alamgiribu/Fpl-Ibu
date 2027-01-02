@@ -869,8 +869,11 @@ render();
         # team_h ও team_a কে নিশ্চিতভাবে int ID তে রূপান্তর করা
         h_num = pd.to_numeric(fx_clean['team_h'], errors='coerce')
         a_num = pd.to_numeric(fx_clean['team_a'], errors='coerce')
-        fx_clean['h_id'] = np.where(h_num.notna(), h_num, fx_clean['team_h'].astype(str).str.strip().map(team_name_to_id)).fillna(0).astype(int)
-        fx_clean['a_id'] = np.where(a_num.notna(), a_num, fx_clean['team_a'].astype(str).str.strip().map(team_name_to_id)).fillna(0).astype(int)
+        h_mapped = fx_clean['team_h'].astype(str).str.strip().map(team_name_to_id)
+        a_mapped = fx_clean['team_a'].astype(str).str.strip().map(team_name_to_id)
+        fx_clean['h_id'] = h_num.fillna(h_mapped).fillna(0).astype(int)
+        fx_clean['a_id'] = a_num.fillna(a_mapped).fillna(0).astype(int)
+
 
         gw_xpts_cols = {}
         for idx_g, g_num in enumerate(plan_gws):
