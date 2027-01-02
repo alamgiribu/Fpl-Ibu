@@ -199,22 +199,31 @@ df['GW_Change'] = (df['cost_change_event'] / 10.0).round(1)
 df['Season_Change'] = (df['cost_change_start'] / 10.0).round(1)
 
     
-
 played_gws = max(curr_gw, 1)
 df['90s'] = np.where(df['minutes'] >= 90, df['minutes'] / 90.0, 1.0)
 min_share = np.clip(df['minutes'] / (played_gws * 90.0), 0.0, 1.0)
+
+# ১. FPL Review স্টাইল Projected Minutes (xMins) ও 60+ মিনিট খেলার সম্ভাবনা
 df['xMins_Prob'] = np.where(
     df['status'].isin(['i', 's', 'u', 'n']), 0.0,
     np.where(
-        df['status'] == 'd', 0.55 * np.clip(min_share * 1.25, 0.2, 0.95),
-        np.where(df['minutes'] < 90, 0.15, np.clip(min_share * 1.22, 0.35, 0.98))
+        df['status'] == 'd', 0.50 * np.clip(min_share * 1.25, 0.2, 0.92),
+        np.where(df['minutes'] < 90, 0.12, np.clip(min_share * 1.24, 0.40, 0.97))
     )
 )
+prob_60_plus = np.clip((df['xMins_Prob'] - 0.15) / 0.80, 0.0, 0.96)
+app_pts = (1.0 * df['xMins_Prob']) + (1.0 * prob_60_plus)
 
+# ২. Per-90 xG, xA ও পেনাল্টি টেকার বুস্ট (penalties_order == 1)
 df['xG_90'] = np.where(df['minutes'] >= 45, df['expected_goals'] / df['90s'], 0.0).round(2)
 df['xA_90'] = np.where(df['minutes'] >= 45, df['expected_assists'] / df['90s'], 0.0).round(2)
-smooth_xg90 = df['expected_goals'] / (df['90s'] + 1.4)
-smooth_xa90 = df['expected_assists'] / (df['90s'] + 1.4)
+smooth_xg90 = df['expected_goals'] / (df['90s'] + 1.2)
+smooth_xa90 = df['expected_assists'] / (df['90s'] + 1.2)
+
+pen_order = pd.to_numeric(df.get('penalties_order', 99), errors='coerce').fillna(99)
+pen_xg_boost = np.where(pen_order == 1, 0.16, np.where(pen_order == 2, 0.04, 0.0))
+
+# ৩. ক্লিন শিট (CS%) ও DefCon পয়েন্ট
 df['xGC_90'] = np.where(df['minutes'] >= 90, df['expected_goals_conceded'] / df['90s'], 1.45).round(2)
 df['CS_%'] = (np.exp(-df['xGC_90']) * 100).round(1)
 df['DefCon_90'] = np.where(
@@ -250,8 +259,8 @@ for _, t in teams.iterrows():
             is_h = (m['team_h'] == tid)
             opp_id = m['team_a'] if is_h else m['team_h']
             fdr = int(m['team_h_difficulty'] if is_h else m['team_a_difficulty'])
-            tot_att_m += (1.08 if is_h else 0.93) / max(team_def_map.get(opp_id, 1.0), 0.75)
-            tot_cs_m += (1.10 if is_h else 0.90) / max(team_att_map.get(opp_id, 1.0), 0.75)
+            tot_att_m += (1.12 if is_h else 0.90) / (max(team_def_map.get(opp_id, 1.0), 0.72) ** 1.15)
+            tot_cs_m += (1.14 if is_h else 0.88) / (max(team_att_map.get(opp_id, 1.0), 0.72) ** 1.15)
             opps.append(f"{team_map[opp_id]}({'H' if is_h else 'A'})")
             fdrs.append(fdr)
         target_gw_opp[tid] = "/".join(opps)
@@ -279,17 +288,25 @@ df['Match_Cnt'] = df['team'].map(match_cnt_map).fillna(1)
 
 goal_pts = df['Pos'].map({'GKP': 6, 'DEF': 6, 'MID': 5, 'FWD': 4})
 cs_pts = df['Pos'].map({'GKP': 4, 'DEF': 4, 'MID': 1, 'FWD': 0})
-adj_cs_prob = np.clip((df['CS_%'] / 100.0) * df['CS_Mult'], 0.03, 0.62)
+save_pts = np.where(df['Pos'] == 'GKP', 0.85, 0.0)
+adj_cs_prob = np.clip((df['CS_%'] / 100.0) * df['CS_Mult'], 0.04, 0.65)
+
+eff_xg = (smooth_xg90 + pen_xg_boost) * df['Att_Mult']
+eff_xa = smooth_xa90 * df['Att_Mult']
+exp_bonus = np.clip((eff_xg * 1.65) + (eff_xa * 1.25) + (adj_cs_prob * 0.65), 0.0, 1.55)
+
 raw_xpts = (
-    1.85 * df['Match_Cnt'] +
-    smooth_xg90 * goal_pts * df['Att_Mult'] +
-    smooth_xa90 * 3.0 * df['Att_Mult'] +
-    adj_cs_prob * cs_pts +
-    np.clip((smooth_xg90 * 1.4 + smooth_xa90 * 1.1 + adj_cs_prob * 0.6) * df['Match_Cnt'], 0.0, 1.35) +
-    df['xDefCon'] * 0.55 * df['Match_Cnt']
-) * df['xMins_Prob']
-form_anchor = (df['PPG'] * 0.6 + df['Form'] * 0.4) * df['xMins_Prob'] * df['Match_Cnt']
-df['xPts'] = np.where(df['Match_Cnt'] == 0, 0.0, (0.75 * raw_xpts + 0.25 * form_anchor)).round(2)
+    (app_pts * df['Match_Cnt']) +
+    (eff_xg * goal_pts * df['xMins_Prob']) +
+    (eff_xa * 3.0 * df['xMins_Prob']) +
+    (adj_cs_prob * cs_pts * prob_60_plus * df['Match_Cnt']) +
+    (save_pts * prob_60_plus * df['Match_Cnt']) +
+    (exp_bonus * prob_60_plus * df['Match_Cnt']) +
+    (df['xDefCon'] * 0.55 * prob_60_plus * df['Match_Cnt'])
+)
+form_anchor = (df['PPG'] * 0.55 + df['Form'] * 0.45) * df['xMins_Prob'] * df['Match_Cnt']
+df['xPts'] = np.where(df['Match_Cnt'] == 0, 0.0, (0.82 * raw_xpts + 0.18 * form_anchor)).round(2)
+
 
 def apply_transfer_cost(num_transfers):
     for _ in range(num_transfers):
