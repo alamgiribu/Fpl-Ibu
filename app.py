@@ -240,6 +240,7 @@ teams['att_str'] = (teams['strength_attack_home'] + teams['strength_attack_away'
 teams['def_str'] = (teams['strength_defence_home'] + teams['strength_defence_away']) / 2.0
 team_att_map = dict(zip(teams['id'], teams['att_str'] / teams['att_str'].mean()))
 team_def_map = dict(zip(teams['id'], teams['def_str'] / teams['def_str'].mean()))
+fixtures['event'] = pd.to_numeric(fixtures['event'], errors='coerce').fillna(0).astype(int)
 
 upcoming = fixtures[fixtures['finished'] == False].copy()
 target_gw_opp, target_gw_fdr, att_mult_map, cs_mult_map, match_cnt_map = {}, {}, {}, {}, {}
@@ -779,8 +780,10 @@ render();
 
         col_pitch, col_list = st.columns([1.45, 1.0])
         with col_pitch:
-            full_html = (p_css + p_body + p_js_1 + p_js_2).replace("__PITCH_DATA__", pitch_state_json)
+            gw_marker = f"<!-- GW_{active_plan_gw}_{st.session_state.cap_id}_{len(st.session_state.starter_ids)} -->"
+            full_html = (gw_marker + p_css + p_body + p_js_1 + p_js_2).replace("__PITCH_DATA__", pitch_state_json)
             components.html(full_html, height=520)
+
 
         with col_list:
             st.markdown("<div style='background:#00ff87;color:#000;padding:6px 10px;border-radius:8px;font-weight:900;font-size:13px;margin-bottom:6px;'>📋 Players List (Tap Header to Sort)</div>", unsafe_allow_html=True)
