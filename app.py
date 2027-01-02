@@ -988,6 +988,7 @@ render();
                 s_a = float(tr.get('strength_overall_away', 1100) or 1100)
                 t_strength[tid_i] = (s_h + s_a) / 2200.0
 
+
             base_xp = pd.to_numeric(side_df['xPts'], errors='coerce').fillna(2.0).values
             team_ids = side_df['team'].astype(int).values
             gw_col_names = []
