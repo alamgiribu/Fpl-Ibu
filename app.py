@@ -141,21 +141,22 @@ df['Own_%'] = pd.to_numeric(df['selected_by_percent'], errors='coerce').fillna(0
 df['Form'] = df['form'].round(1)
 df['PPG'] = df['points_per_game'].round(1)
 
-# Accurate Price Change Model (Wildcard Discount + Ownership Tiers + Price Lock)
+import os, time
+
 df['GW_Net'] = (df['transfers_in_event'] - df['transfers_out_event']).astype(int)
 df['Total_In'] = df['transfers_in'].astype(int)
 df['Total_Out'] = df['transfers_out'].astype(int)
 
-valid_net = df['GW_Net'] * 0.82
-active_owners = np.maximum((df['Own_%'] / 100.0) * total_managers, 15000.0)
+valid_net = df['GW_Net'] * 0.80
+own_pct = df['Own_%'].values
 
 rise_threshold = np.where(
-    df['Own_%'] < 5.0, 48000.0 + (active_owners * 0.14),
-    np.where(df['Own_%'] < 20.0, 65000.0 + (active_owners * 0.11), 95000.0 + (active_owners * 0.095))
+    own_pct < 2.0, 115000.0 + (own_pct * 15000.0),
+    np.where(own_pct < 10.0, 125000.0 + (own_pct * 12000.0), 160000.0 + (own_pct * 10000.0))
 )
 fall_threshold = np.where(
-    df['Own_%'] < 5.0, 38000.0 + (active_owners * 0.11),
-    np.where(df['Own_%'] < 20.0, 52000.0 + (active_owners * 0.09), 75000.0 + (active_owners * 0.075))
+    own_pct < 2.0, 75000.0 + (own_pct * 12000.0),
+    np.where(own_pct < 10.0, 85000.0 + (own_pct * 10000.0), 110000.0 + (own_pct * 8500.0))
 )
 
 remaining_net = valid_net - (df['cost_change_event'] * np.where(valid_net >= 0, rise_threshold, fall_threshold))
@@ -167,15 +168,41 @@ target_progress = np.where(
 
 is_locked = (df['status'] == 'u') | (np.abs(df['cost_change_event']) >= 3)
 df['Target_Pct'] = np.where(is_locked, 0.0, target_progress).round(1)
-abs_prog = np.abs(df['Target_Pct'])
-tonight_prob = 100.0 / (1.0 + np.exp(-0.14 * (abs_prog - 98.0)))
-df['Prob_%'] = np.where(is_locked, 0, np.clip(np.round(tonight_prob), 1, 99).astype(int))
-df['Price_Trend'] = np.where(
-    df['Target_Pct'] >= 98, "🔥 Tonight Rise",
-    np.where(df['Target_Pct'] >= 70, "📈 Rising",
-             np.where(df['Target_Pct'] <= -98, "❄️ Tonight Fall",
-                      np.where(df['Target_Pct'] <= -70, "📉 Falling", "➖ Stable")))
-)
+
+snap_file = "fpl_price_snapshot.csv"
+now_ts = time.time()
+per_hr_pct = np.zeros(len(df))
+
+if os.path.exists(snap_file):
+    try:
+        old_snap = pd.read_csv(snap_file)
+        old_ts = float(old_snap['ts'].iloc[0])
+        hrs_diff = max((now_ts - old_ts) / 3600.0, 0.25)
+        old_map = dict(zip(old_snap['id'], old_snap['Target_Pct']))
+        prev_pct = df['id'].map(old_map).fillna(df['Target_Pct'])
+        per_hr_pct = ((df['Target_Pct'] - prev_pct) / hrs_diff).round(2)
+        if (now_ts - old_ts) >= 3600:
+            df[['id', 'Target_Pct']].assign(ts=now_ts).to_csv(snap_file, index=False)
+    except Exception:
+        df[['id', 'Target_Pct']].assign(ts=now_ts).to_csv(snap_file, index=False)
+else:
+    df[['id', 'Target_Pct']].assign(ts=now_ts).to_csv(snap_file, index=False)
+
+gw_elapsed_hrs = max((curr_gw % 1 + 1) * 36.0, 24.0)
+est_hr = (df['Target_Pct'] / gw_elapsed_hrs).round(2)
+df['Per_Hr'] = np.where(per_hr_pct != 0, per_hr_pct, est_hr)
+
+rem_to_100 = np.maximum(100.0 - np.abs(df['Target_Pct']), 0.0)
+hr_speed = np.abs(df['Per_Hr'])
+hrs_needed = np.where(hr_speed > 0.01, rem_to_100 / hr_speed, 999.0)
+
+df['Prediction_Time'] = np.where(
+    is_locked, "Locked",
+    np.where(
+        (np.abs(df['Target_Pct']) >= 97.5) | ((np.abs(df['Target_Pct']) >= 88.0) & (hrs_needed <= 18.0)),
+        "🔥 Tonight",
+        np.where(hrs_needed <= 42.0, "⏳ Tomorrow", ">2 days")
+    
 
 played_gws = max(curr_gw, 1)
 df['90s'] = np.where(df['minutes'] >= 90, df['minutes'] / 90.0, 1.0)
@@ -837,9 +864,12 @@ elif nav_choice == "📋 All Players":
     )
 
 elif nav_choice == "💰 Price Changes":
-    st.subheader("💰 LiveFPL Style Price Change Tracker & Target Progress")
-    p_search = st.text_input("🔍 Filter player by name or team...", placeholder="e.g. Salah, Isak, ARS...")
+    st.subheader("💰 FPL Price Change Predictor (Live Progress & Per Hour Velocity)")
+    
+    pc_timer_html = '<div style="background:#1a1a2e;border:1px solid #333;padding:8px 14px;border-radius:10px;font-family:sans-serif;display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><span style="color:#00ff87;font-size:12px;font-weight:800;">⏱️ NEXT PRICE CHANGE (02:30 UK)</span><span id="pc-timer" style="color:#fff;font-size:14px;font-weight:900;">Calculating...</span></div><script>function updatePCTimer(){const now=new Date();const target=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate(),2,30,0));if(now>=target)target.setUTCDate(target.getUTCDate()+1);const diff=target-now;const h=Math.floor(diff/3600000),m=Math.floor((diff%3600000)/60000),s=Math.floor((diff%60000)/1000);document.getElementById("pc-timer").innerHTML=h+" hr "+String(m).padStart(2,"0")+" min "+String(s).padStart(2,"0")+" sec";}updatePCTimer();setInterval(updatePCTimer,1000);</script>'
+    components.html(pc_timer_html, height=48)
 
+    p_search = st.text_input("🔍 Filter player by name or team...", placeholder="e.g. Salah, Timber, ARS...")
     df_price = df.copy()
     if p_search.strip():
         pq = p_search.strip().lower()
@@ -850,47 +880,44 @@ elif nav_choice == "💰 Price Changes":
 
     c1, c2 = st.columns(2)
     with c1:
-        st.write("🔥 **Top Price Risers (Target Progress %)**")
-        risers = df_price[df_price['Target_Pct'] > 0].sort_values(by=['Target_Pct', 'GW_Net'], ascending=[False, False])[[
-            'web_name', 'Team', 'Price', 'Own_%', 'GW_Net', 'Target_Pct', 'Prob_%', 'Price_Trend'
-        ]].head(25).copy()
-        risers['Progress_Bar'] = risers['Target_Pct'].clip(0, 110)
-        risers = risers[['web_name', 'Team', 'Price', 'Own_%', 'GW_Net', 'Progress_Bar', 'Prob_%', 'Price_Trend']]
-        risers.columns = ['Player', 'Team', 'Price', 'Own%', 'GW Net', 'Target', 'Prob %', 'Status']
+        st.write("📈 **Price Risers (Progress Now)**")
+        risers = df_price[df_price['Target_Pct'] > 0].sort_values(by=['Target_Pct', 'Per_Hr'], ascending=[False, False])[[
+            'web_name', 'Pos', 'Team', 'Price', 'Target_Pct', 'Prediction_Time', 'Per_Hr'
+        ]].head(30).copy()
+        risers['Progress_Bar'] = risers['Target_Pct'].clip(0, 105)
+        risers = risers[['web_name', 'Pos', 'Team', 'Price', 'Progress_Bar', 'Prediction_Time', 'Per_Hr']]
+        risers.columns = ['Player', 'Pos', 'Team', 'Price', 'Progress Now', 'Prediction', 'Per hr']
         st.dataframe(
             risers,
             use_container_width=True,
             hide_index=True,
-            height=600,
+            height=620,
             column_config={
                 "Price": st.column_config.NumberColumn("Price", format="£%.1fm"),
-                "Own%": st.column_config.NumberColumn("Own%", format="%.1f%%"),
-                "GW Net": st.column_config.NumberColumn("GW Net", format="%+d"),
-                "Target": st.column_config.ProgressColumn("Target %", format="%.1f%%", min_value=0, max_value=110),
-                "Prob %": st.column_config.NumberColumn("Prob %", format="%d%%"),
+                "Progress Now": st.column_config.ProgressColumn("Progress Now", format="%.1f%%", min_value=0, max_value=105),
+                "Per hr": st.column_config.NumberColumn("Per hr", format="%+.2f%%"),
             }
         )
     with c2:
-        st.write("❄️ **Top Price Fallers (Target Progress %)**")
-        fallers = df_price[df_price['Target_Pct'] < 0].sort_values(by=['Target_Pct', 'GW_Net'], ascending=[True, True])[[
-            'web_name', 'Team', 'Price', 'Own_%', 'GW_Net', 'Target_Pct', 'Prob_%', 'Price_Trend'
-        ]].head(25).copy()
-        fallers['Progress_Bar'] = fallers['Target_Pct'].abs().clip(0, 110)
-        fallers = fallers[['web_name', 'Team', 'Price', 'Own_%', 'GW_Net', 'Progress_Bar', 'Prob_%', 'Price_Trend']]
-        fallers.columns = ['Player', 'Team', 'Price', 'Own%', 'GW Net', 'Target', 'Prob %', 'Status']
+        st.write("📉 **Price Fallers (Progress Now)**")
+        fallers = df_price[df_price['Target_Pct'] < 0].sort_values(by=['Target_Pct', 'Per_Hr'], ascending=[True, True])[[
+            'web_name', 'Pos', 'Team', 'Price', 'Target_Pct', 'Prediction_Time', 'Per_Hr'
+        ]].head(30).copy()
+        fallers['Progress_Bar'] = fallers['Target_Pct'].abs().clip(0, 105)
+        fallers = fallers[['web_name', 'Pos', 'Team', 'Price', 'Progress_Bar', 'Prediction_Time', 'Per_Hr']]
+        fallers.columns = ['Player', 'Pos', 'Team', 'Price', 'Progress Now', 'Prediction', 'Per hr']
         st.dataframe(
             fallers,
             use_container_width=True,
             hide_index=True,
-            height=600,
+            height=620,
             column_config={
                 "Price": st.column_config.NumberColumn("Price", format="£%.1fm"),
-                "Own%": st.column_config.NumberColumn("Own%", format="%.1f%%"),
-                "GW Net": st.column_config.NumberColumn("GW Net", format="%+d"),
-                "Target": st.column_config.ProgressColumn("Target %", format="%.1f%%", min_value=0, max_value=110),
-                "Prob %": st.column_config.NumberColumn("Prob %", format="%d%%"),
+                "Progress Now": st.column_config.ProgressColumn("Progress Now", format="%.1f%%", min_value=0, max_value=105),
+                "Per hr": st.column_config.NumberColumn("Per hr", format="%+.2f%%"),
             }
         )
+
 
 elif nav_choice == "🗓️ Fixtures":
     st.subheader(f"🗓️ Fixture Tracker (GW{next_gw} - GW{next_gw+4})")
