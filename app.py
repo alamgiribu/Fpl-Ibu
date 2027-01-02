@@ -981,12 +981,16 @@ render();
             fx_tmp['ev_clean'] = pd.to_numeric(fx_tmp['event'], errors='coerce').fillna(0).astype(int)
 
             # টিমের বাস্তব শক্তি বের করা (যদি strength কলাম না থাকে তবে টেবিল পয়েন্ট/গোল থেকে)
-            t_strength = {}
+            raw_str_map = {}
             for _, tr in teams.iterrows():
                 tid_i = int(tr['id'])
-                s_h = float(tr.get('strength_overall_home', 1100) or 1100)
-                s_a = float(tr.get('strength_overall_away', 1100) or 1100)
-                t_strength[tid_i] = (s_h + s_a) / 2200.0
+                s_h = float(tr.get('strength_overall_home', tr.get('strength', 3)) or 3)
+                s_a = float(tr.get('strength_overall_away', tr.get('strength', 3)) or 3)
+                raw_str_map[tid_i] = (s_h + s_a) / 2.0
+
+            mean_str = max(sum(raw_str_map.values()) / max(len(raw_str_map), 1), 0.1)
+            t_strength = {k: (v / mean_str) for k, v in raw_str_map.items()}
+
 
 
             base_xp = pd.to_numeric(side_df['xPts'], errors='coerce').fillna(2.0).values
