@@ -141,69 +141,13 @@ df['Own_%'] = pd.to_numeric(df['selected_by_percent'], errors='coerce').fillna(0
 df['Form'] = df['form'].round(1)
 df['PPG'] = df['points_per_game'].round(1)
 
-import os, time, re
+df['GW_In'] = df['transfers_in_event'].astype(int)
+df['GW_Out'] = df['transfers_out_event'].astype(int)
+df['GW_Net'] = (df['GW_In'] - df['GW_Out']).astype(int)
+df['GW_Change'] = (df['cost_change_event'] / 10.0).round(1)
+df['Season_Change'] = (df['cost_change_start'] / 10.0).round(1)
 
-df['GW_Net'] = (df['transfers_in_event'] - df['transfers_out_event']).astype(int)
-df['Total_In'] = df['transfers_in'].astype(int)
-df['Total_Out'] = df['transfers_out'].astype(int)
 
-@st.cache_data(ttl=300)
-def fetch_livefpl_prices():
-    try:
-        r = requests.get("https://livefpl.net", headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
-        if r.status_code == 200:
-            tables = pd.read_html(r.text)
-            if tables:
-                return tables[0]
-    except Exception:
-        pass
-    return pd.DataFrame()
-
-live_pc_df = fetch_livefpl_prices()
-used_live_source = False
-
-if not live_pc_df.empty and len(live_pc_df) > 20:
-    try:
-        # LiveFPL টেবিল থেকে প্লেয়ারের নাম, Progress % ও Hourly গতি ম্যাপ করা
-        live_pc_df.columns = [str(c).strip() for c in live_pc_df.columns]
-        name_col = live_pc_df.columns[0]
-        prog_col = [c for c in live_pc_df.columns if 'Target' in c or 'Progress' in c or '%' in c][0]
-        hr_cols = [c for c in live_pc_df.columns if 'Hour' in c or 'hr' in c.lower() or 'Change' in c]
-        hr_col = hr_cols[0] if hr_cols else None
-
-        prog_map, hr_map = {}, {}
-        for _, row in live_pc_df.iterrows():
-            raw_n = str(row[name_col]).split('(')[0].strip().lower()
-            p_val = float(re.sub(r'[^\d\.\-]', '', str(row[prog_col])) or 0.0)
-            h_val = float(re.sub(r'[^\d\.\-]', '', str(row[hr_col])) or 0.0) if hr_col else 0.0
-            prog_map[raw_n] = p_val
-            hr_map[raw_n] = h_val
-
-        df['Target_Pct'] = df['web_name'].str.lower().map(prog_map).fillna(0.0).round(1)
-        df['Per_Hr'] = df['web_name'].str.lower().map(hr_map).fillna(0.0).round(2)
-        if df['Target_Pct'].abs().sum() > 100:
-            used_live_source = True
-    except Exception:
-        used_live_source = False
-
-if not used_live_source:
-    # ব্যাকআপ ফর্মুলা (যদি LiveFPL সার্ভার ব্যস্ত থাকে)
-    valid_net = df['GW_Net'] * 0.78
-    own_pct = df['Own_%'].values
-    rise_threshold = np.where(own_pct < 2.0, 120000.0 + (own_pct * 16000.0), np.where(own_pct < 10.0, 135000.0 + (own_pct * 13000.0), 175000.0 + (own_pct * 11000.0)))
-    fall_threshold = np.where(own_pct < 2.0, 80000.0 + (own_pct * 13000.0), np.where(own_pct < 10.0, 90000.0 + (own_pct * 11000.0), 120000.0 + (own_pct * 9000.0)))
-    remaining_net = valid_net - (df['cost_change_event'] * np.where(valid_net >= 0, rise_threshold, fall_threshold))
-    target_progress = np.where(remaining_net >= 0, (remaining_net / rise_threshold) * 100.0, (remaining_net / fall_threshold) * 100.0)
-    is_locked = (df['status'] == 'u') | (np.abs(df['cost_change_event']) >= 3)
-    df['Target_Pct'] = np.where(is_locked, 0.0, target_progress).round(1)
-    df['Per_Hr'] = (df['Target_Pct'] / 48.0).round(2)
-
-is_locked = (df['status'] == 'u') | (np.abs(df['cost_change_event']) >= 3)
-rem_to_100 = np.maximum(100.0 - np.abs(df['Target_Pct']), 0.0)
-hr_speed = np.abs(df['Per_Hr'])
-hrs_needed = np.where(hr_speed > 0.01, rem_to_100 / hr_speed, 999.0)
-
-df['Prediction_Time'] = np.where(is_locked, "Locked", np.where((np.abs(df['Target_Pct']) >= 98.0) | ((np.abs(df['Target_Pct']) >= 90.0) & (hrs_needed <= 18.0)), "🔥 Tonight", np.where(hrs_needed <= 42.0, "⏳ Tomorrow", ">2 days")))
 
 
 
@@ -870,12 +814,10 @@ elif nav_choice == "📋 All Players":
     )
 
 elif nav_choice == "💰 Price Changes":
-    st.subheader("💰 FPL Price Change Predictor (Live Progress & Per Hour Velocity)")
-    
-    pc_timer_html = '<div style="background:#1a1a2e;border:1px solid #333;padding:8px 14px;border-radius:10px;font-family:sans-serif;display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><span style="color:#00ff87;font-size:12px;font-weight:800;">⏱️ NEXT PRICE CHANGE (02:30 UK)</span><span id="pc-timer" style="color:#fff;font-size:14px;font-weight:900;">Calculating...</span></div><script>function updatePCTimer(){const now=new Date();const target=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate(),2,30,0));if(now>=target)target.setUTCDate(target.getUTCDate()+1);const diff=target-now;const h=Math.floor(diff/3600000),m=Math.floor((diff%3600000)/60000),s=Math.floor((diff%60000)/1000);document.getElementById("pc-timer").innerHTML=h+" hr "+String(m).padStart(2,"0")+" min "+String(s).padStart(2,"0")+" sec";}updatePCTimer();setInterval(updatePCTimer,1000);</script>'
-    components.html(pc_timer_html, height=48)
+    st.subheader(f"💰 Official FPL Price Changes & Live Net Transfers (GW {curr_gw})")
+    st.caption("100% Official FPL API Data • Shows confirmed GW price changes and live net transfer volume.")
 
-    p_search = st.text_input("🔍 Filter player by name or team...", placeholder="e.g. Salah, Timber, ARS...")
+    p_search = st.text_input("🔍 Search player or team...", placeholder="e.g. Salah, Isak, ARS...")
     df_price = df.copy()
     if p_search.strip():
         pq = p_search.strip().lower()
@@ -884,45 +826,74 @@ elif nav_choice == "💰 Price Changes":
             df_price['Team'].str.lower().str.contains(pq, na=False)
         ]
 
+    # ১. ইতিমধ্যেই এই GW-তে যাদের দাম বেড়েছে বা কমেছে (Official Confirmed)
+    changed_df = df_price[df_price['GW_Change'] != 0].sort_values(by=['GW_Change', 'GW_Net'], ascending=[False, False])
+    if not changed_df.empty:
+        st.markdown("#### ✅ Confirmed Official Price Changes (This GW)")
+        ch_show = changed_df[['web_name', 'Pos', 'Team', 'Price', 'GW_Change', 'Season_Change', 'Own_%', 'GW_Net']].copy()
+        ch_show.columns = ['Player', 'Pos', 'Team', 'Current Price', 'GW Change', 'Season Change', 'Own%', 'GW Net']
+        st.dataframe(
+            ch_show,
+            use_container_width=True,
+            hide_index=True,
+            height=260,
+            column_config={
+                "Current Price": st.column_config.NumberColumn("Current Price", format="£%.1fm"),
+                "GW Change": st.column_config.NumberColumn("GW Change", format="%+.1fm"),
+                "Season Change": st.column_config.NumberColumn("Season Change", format="%+.1fm"),
+                "Own%": st.column_config.NumberColumn("Own%", format="%.1f%%"),
+                "GW Net": st.column_config.NumberColumn("GW Net", format="%+d"),
+            }
+        )
+    else:
+        st.info(f"ℹ️ No official price changes recorded yet in GW {curr_gw}.")
+
+    st.divider()
+
+    # ২. অফিশিয়াল লাইভ নেট ট্রান্সফার (সবচেয়ে বেশি কেনা ও বিক্রি হওয়া প্লেয়ার)
     c1, c2 = st.columns(2)
     with c1:
-        st.write("📈 **Price Risers (Progress Now)**")
-        risers = df_price[df_price['Target_Pct'] > 0].sort_values(by=['Target_Pct', 'Per_Hr'], ascending=[False, False])[[
-            'web_name', 'Pos', 'Team', 'Price', 'Target_Pct', 'Prediction_Time', 'Per_Hr'
+        st.write("📈 **Most Transferred In (Official GW Net)**")
+        risers = df_price[df_price['GW_Net'] > 0].sort_values(by='GW_Net', ascending=False)[[
+            'web_name', 'Pos', 'Team', 'Price', 'Own_%', 'GW_In', 'GW_Out', 'GW_Net', 'GW_Change'
         ]].head(30).copy()
-        risers['Progress_Bar'] = risers['Target_Pct'].clip(0, 105)
-        risers = risers[['web_name', 'Pos', 'Team', 'Price', 'Progress_Bar', 'Prediction_Time', 'Per_Hr']]
-        risers.columns = ['Player', 'Pos', 'Team', 'Price', 'Progress Now', 'Prediction', 'Per hr']
+        risers.columns = ['Player', 'Pos', 'Team', 'Price', 'Own%', 'In', 'Out', 'Net', 'GW £']
         st.dataframe(
             risers,
             use_container_width=True,
             hide_index=True,
-            height=620,
+            height=560,
             column_config={
                 "Price": st.column_config.NumberColumn("Price", format="£%.1fm"),
-                "Progress Now": st.column_config.ProgressColumn("Progress Now", format="%.1f%%", min_value=0, max_value=105),
-                "Per hr": st.column_config.NumberColumn("Per hr", format="%+.2f%%"),
+                "Own%": st.column_config.NumberColumn("Own%", format="%.1f%%"),
+                "In": st.column_config.NumberColumn("In", format="%d"),
+                "Out": st.column_config.NumberColumn("Out", format="%d"),
+                "Net": st.column_config.NumberColumn("Net", format="%+d"),
+                "GW £": st.column_config.NumberColumn("GW £", format="%+.1fm"),
             }
         )
     with c2:
-        st.write("📉 **Price Fallers (Progress Now)**")
-        fallers = df_price[df_price['Target_Pct'] < 0].sort_values(by=['Target_Pct', 'Per_Hr'], ascending=[True, True])[[
-            'web_name', 'Pos', 'Team', 'Price', 'Target_Pct', 'Prediction_Time', 'Per_Hr'
+        st.write("📉 **Most Transferred Out (Official GW Net)**")
+        fallers = df_price[df_price['GW_Net'] < 0].sort_values(by='GW_Net', ascending=True)[[
+            'web_name', 'Pos', 'Team', 'Price', 'Own_%', 'GW_In', 'GW_Out', 'GW_Net', 'GW_Change'
         ]].head(30).copy()
-        fallers['Progress_Bar'] = fallers['Target_Pct'].abs().clip(0, 105)
-        fallers = fallers[['web_name', 'Pos', 'Team', 'Price', 'Progress_Bar', 'Prediction_Time', 'Per_Hr']]
-        fallers.columns = ['Player', 'Pos', 'Team', 'Price', 'Progress Now', 'Prediction', 'Per hr']
+        fallers.columns = ['Player', 'Pos', 'Team', 'Price', 'Own%', 'In', 'Out', 'Net', 'GW £']
         st.dataframe(
             fallers,
             use_container_width=True,
             hide_index=True,
-            height=620,
+            height=560,
             column_config={
                 "Price": st.column_config.NumberColumn("Price", format="£%.1fm"),
-                "Progress Now": st.column_config.ProgressColumn("Progress Now", format="%.1f%%", min_value=0, max_value=105),
-                "Per hr": st.column_config.NumberColumn("Per hr", format="%+.2f%%"),
+                "Own%": st.column_config.NumberColumn("Own%", format="%.1f%%"),
+                "In": st.column_config.NumberColumn("In", format="%d"),
+                "Out": st.column_config.NumberColumn("Out", format="%d"),
+                "Net": st.column_config.NumberColumn("Net", format="%+d"),
+                "GW £": st.column_config.NumberColumn("GW £", format="%+.1fm"),
             }
         )
+
+
 
 
 elif nav_choice == "🗓️ Fixtures":
