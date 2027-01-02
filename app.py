@@ -31,12 +31,63 @@ button[kind="primary"]{background-color:#00ff87!important;color:#000000!importan
 .ai-box{background:#16213e;border:1.5px solid #00ff87;padding:12px 14px;border-radius:10px;margin:8px 0;color:#fff;font-size:14px}
 .gw-banner{background:#1a1a2e;border:1px solid #37003c;border-radius:10px;padding:7px 10px;text-align:center;font-weight:900;font-size:16px;color:#00ff87}
 .match-card{background:#1a1a2e;border:1px solid #333;border-radius:10px;padding:10px 12px;margin-bottom:8px;color:#fff}
-div[data-testid="stRadio"]>div{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;width:100%}
-div[data-testid="stRadio"] label{background:#1e1e36!important;border:1.5px solid #3d3d5c!important;border-radius:10px!important;padding:9px 5px!important;text-align:center!important;justify-content:center!important;cursor:pointer!important;margin:0!important;transition:all .15s ease}
-div[data-testid="stRadio"] label p, div[data-testid="stRadio"] label span, div[data-testid="stRadio"] label div{color:#ffffff!important;font-weight:800!important;font-size:12px!important}
-div[data-testid="stRadio"] label:has(input:checked), div[data-testid="stRadio"] label[data-checked="true"], div[data-testid="stRadio"] div[aria-checked="true"]{background:linear-gradient(135deg,#37003c,#63006c)!important;border:2px solid #00ff87!important;box-shadow:0 0 10px rgba(0,255,135,.35)!important}
-div[data-testid="stRadio"] label:has(input:checked) p, div[data-testid="stRadio"] label:has(input:checked) span{color:#00ff87!important}
+div[data-testid="stRadio"]>div{
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    justify-content: space-between !important;
+    align-items: center !important;
+    gap: 6px !important;
+    background: #131524 !important;
+    padding: 6px !important;
+    border-radius: 14px !important;
+    border: 1px solid #2b2f45 !important;
+    overflow-x: auto !important;
+    scrollbar-width: none !important;
+    width: 100% !important;
+}
+div[data-testid="stRadio"]>div::-webkit-scrollbar{
+    display: none !important;
+}
+div[data-testid="stRadio"] label{
+    flex: 1 1 auto !important;
+    min-width: max-content !important;
+    background: transparent !important;
+    border: 1px solid transparent !important;
+    border-radius: 10px !important;
+    padding: 8px 12px !important;
+    text-align: center !important;
+    justify-content: center !important;
+    cursor: pointer !important;
+    margin: 0 !important;
+    transition: all .2s ease !important;
+}
+div[data-testid="stRadio"] label:hover{
+    background: rgba(255,255,255,0.06) !important;
+}
+div[data-testid="stRadio"] label > div:first-child{
+    display: none !important;
+}
+div[data-testid="stRadio"] label p,
+div[data-testid="stRadio"] label span{
+    color: #b4b9d0 !important;
+    font-weight: 800 !important;
+    font-size: 13px !important;
+    white-space: nowrap !important;
+}
+div[data-testid="stRadio"] label:has(input:checked),
+div[data-testid="stRadio"] label[data-checked="true"],
+div[data-testid="stRadio"] div[aria-checked="true"]{
+    background: linear-gradient(135deg, #37003c 0%, #6a0075 100%) !important;
+    border: 1.5px solid #00ff87 !important;
+    box-shadow: 0 3px 10px rgba(0, 255, 135, 0.25) !important;
+}
+div[data-testid="stRadio"] label:has(input:checked) p,
+div[data-testid="stRadio"] label:has(input:checked) span{
+    color: #00ff87 !important;
+}
 </style>""", unsafe_allow_html=True)
+
 
 FPL_API = "https://" + "fantasy." + "premierleague." + "com" + "/api/"
 GH_MIRROR = "https://" + "raw." + "githubusercontent." + "com" + "/vaastav/Fantasy-Premier-League/master/data/2026-27/"
