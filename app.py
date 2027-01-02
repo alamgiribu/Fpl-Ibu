@@ -2,7 +2,7 @@ import json, requests, pandas as pd, numpy as np, streamlit as st
 import streamlit.components.v1 as components
 from scipy.optimize import milp, LinearConstraint, Bounds
 
-st.set_page_config(page_title="FPL-Ibu", page_icon="⚽", layout="wide")
+st.set_page_config(page_title="FPL-Ibu Live", page_icon="⚽", layout="wide")
 
 st.markdown("""<style>
 #MainMenu, footer, header,
@@ -23,11 +23,11 @@ iframe[title="streamlit_badge"], a[href*="streamlit.io"] {
 .brand-title span{color:#00ff87!important}
 button[kind="primary"]{background-color:#00ff87!important;color:#000000!important;font-weight:900!important;border:none!important}
 .ft-box{background:#1a1a2e;border:1px solid #333;border-radius:8px;padding:7px 8px;text-align:center;color:#00ff87;font-weight:900;font-size:14px}
-.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:8px 0}
-.kpi-card{background:#1a1a2e;border-left:4px solid #00ff87;padding:9px 11px;border-radius:10px;color:#fff}
-.kpi-label{font-size:10px;color:#a0a0b8;text-transform:uppercase}
-.kpi-value{font-size:16px;font-weight:800;color:#fff;margin-top:2px}
-.kpi-sub{font-size:11px;font-weight:700;margin-top:2px}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin:8px 0}
+.kpi-card{background:#1a1a2e;border-left:4px solid #00ff87;padding:10px 12px;border-radius:10px;color:#fff;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.kpi-label{font-size:10px;color:#a0a0b8;text-transform:uppercase;font-weight:700;letter-spacing:.4px}
+.kpi-value{font-size:18px;font-weight:900;color:#fff;margin-top:2px}
+.kpi-sub{font-size:11px;font-weight:700;margin-top:3px}
 .ai-box{background:#16213e;border:1.5px solid #00ff87;padding:12px 14px;border-radius:10px;margin:8px 0;color:#fff;font-size:14px}
 .gw-banner{background:#1a1a2e;border:1px solid #37003c;border-radius:10px;padding:7px 10px;text-align:center;font-weight:900;font-size:16px;color:#00ff87}
 .match-card{background:#1a1a2e;border:1px solid #333;border-radius:10px;padding:10px 12px;margin-bottom:8px;color:#fff}
@@ -37,32 +37,6 @@ div[data-testid="stRadio"] label p, div[data-testid="stRadio"] label span, div[d
 div[data-testid="stRadio"] label:has(input:checked), div[data-testid="stRadio"] label[data-checked="true"], div[data-testid="stRadio"] div[aria-checked="true"]{background:linear-gradient(135deg,#37003c,#63006c)!important;border:2px solid #00ff87!important;box-shadow:0 0 10px rgba(0,255,135,.35)!important}
 div[data-testid="stRadio"] label:has(input:checked) p, div[data-testid="stRadio"] label:has(input:checked) span{color:#00ff87!important}
 </style>""", unsafe_allow_html=True)
-
-components.html("""<script>
-function hideBadges() {
-  try {
-    const doc = window.parent.document;
-    const selectors = [
-      '[class*="viewerBadge"]',
-      '[class*="profileContainer"]',
-      '[data-testid="manage-app-button"]',
-      '[data-testid="stToolbar"]',
-      'a[href*="streamlit.io"]',
-      'footer'
-    ];
-    selectors.forEach(sel => {
-      doc.querySelectorAll(sel).forEach(el => {
-        el.style.setProperty('display', 'none', 'important');
-        el.style.setProperty('visibility', 'hidden', 'important');
-      });
-    });
-  } catch (e) {}
-}
-hideBadges();
-setInterval(hideBadges, 800);
-</script>""", height=0)
-
-
 
 FPL_API = "https://" + "fantasy." + "premierleague." + "com" + "/api/"
 GH_MIRROR = "https://" + "raw." + "githubusercontent." + "com" + "/vaastav/Fantasy-Premier-League/master/data/2026-27/"
@@ -93,6 +67,7 @@ def load_live_fpl():
 
 players, teams, events, fixtures, total_managers, data_source = load_live_fpl()
 next_gw, curr_gw, deadline_iso, avg_gw_score, is_gw_live = 19, 18, "", 50, False
+
 if not events.empty and 'is_next' in events.columns:
     next_ev, curr_ev = events[events['is_next'] == True], events[events['is_current'] == True]
     if not next_ev.empty:
@@ -112,14 +87,15 @@ else:
 h1, h2 = st.columns([4, 1])
 with h1:
     live_tag = f"🔴 GW {curr_gw} LIVE" if is_gw_live else f"🟢 {data_source}"
-    st.markdown(f'<div class="brand-bar"><div class="brand-title">⚽ FPL-<span>Ibu</span></div><div style="font-size:12px;color:#00ff87;font-weight:700;">{live_tag}</div></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="brand-bar"><div class="brand-title">⚽ FPL-<span>Ibu</span> <span style="font-size:12px;background:#00ff87;color:#000;padding:2px 6px;border-radius:5px;vertical-align:middle;">LIVE</span></div><div style="font-size:12px;color:#00ff87;font-weight:700;">{live_tag}</div></div>', unsafe_allow_html=True)
 with h2:
     if st.button("🔄 Sync Live", use_container_width=True):
         st.cache_data.clear()
         st.rerun()
 
 if deadline_iso:
-    components.html(f"""<div style="background:#1a1a2e;border:1px solid #37003c;padding:9px 14px;border-radius:10px;font-family:sans-serif;display:flex;justify-content:space-between;align-items:center;"><div style="font-size:12px;color:#00ff87;font-weight:800;">⏰ GW {next_gw} DEADLINE</div><div id="fpl-timer" style="font-size:16px;font-weight:900;color:#fff;">Loading...</div></div><script>const target=new Date("{deadline_iso}").getTime();function updateTimer(){{const diff=target-new Date().getTime();if(diff<=0){{document.getElementById("fpl-timer").innerHTML="🔒 DEADLINE PASSED";return;}}const d=Math.floor(diff/86400000),h=Math.floor((diff%86400000)/3600000),m=Math.floor((diff%3600000)/60000),s=Math.floor((diff%60000)/1000);document.getElementById("fpl-timer").innerHTML=(d>0?d+"d ":"")+String(h).padStart(2,'0')+"h : "+String(m).padStart(2,'0')+"m : "+String(s).padStart(2,'0')+"s";}}updateTimer();setInterval(updateTimer,1000);</script>""", height=48)
+    timer_html = f'<div style="background:#1a1a2e;border:1px solid #37003c;padding:9px 14px;border-radius:10px;font-family:sans-serif;display:flex;justify-content:space-between;align-items:center;"><div style="font-size:12px;color:#00ff87;font-weight:800;">⏰ GW {next_gw} DEADLINE</div><div id="fpl-timer" style="font-size:16px;font-weight:900;color:#fff;">Loading...</div></div><script>const target=new Date("{deadline_iso}").getTime();function updateTimer(){{const diff=target-new Date().getTime();if(diff<=0){{document.getElementById("fpl-timer").innerHTML="🔒 DEADLINE PASSED";return;}}const d=Math.floor(diff/86400000),h=Math.floor((diff%86400000)/3600000),m=Math.floor((diff%3600000)/60000),s=Math.floor((diff%60000)/1000);document.getElementById("fpl-timer").innerHTML=(d>0?d+"d ":"")+String(h).padStart(2,"0")+"h : "+String(m).padStart(2,"0")+"m : "+String(s).padStart(2,"0")+"s";}}updateTimer();setInterval(updateTimer,1000);</script>'
+    components.html(timer_html, height=48)
 
 nav_choice = st.radio(
     "Navigation",
@@ -133,7 +109,7 @@ defaults = [
     ('cap_id', None), ('vc_id', None), ('bank_bal', 0.0), ('manager_info', None),
     ('ai_suggestion', None), ('view_gw', next_gw), ('free_transfers', 0),
     ('transfer_hit', 0), ('user_leagues', []), ('selected_league_id', None),
-    ('selected_league_name', '')
+    ('selected_league_name', ''), ('live_map', {}), ('auto_sub_notes', [])
 ]
 for k, v in defaults:
     if k not in st.session_state:
@@ -165,7 +141,6 @@ df['Own_%'] = pd.to_numeric(df['selected_by_percent'], errors='coerce').fillna(0
 df['Form'] = df['form'].round(1)
 df['PPG'] = df['points_per_game'].round(1)
 
-# Accurate Live FPL Price Change Delta & Tonight's Prediction %
 df['GW_Net'] = (df['transfers_in_event'] - df['transfers_out_event']).astype(int)
 df['Total_In'] = df['transfers_in'].astype(int)
 df['Total_Out'] = df['transfers_out'].astype(int)
@@ -194,6 +169,7 @@ df['Price_Trend'] = np.where(
              np.where(target_progress <= -96, "❄️ Tonight Fall",
                       np.where(target_progress <= -65, "📉 Falling", "➖ Stable")))
 )
+
 played_gws = max(curr_gw, 1)
 df['90s'] = np.where(df['minutes'] >= 90, df['minutes'] / 90.0, 1.0)
 min_share = np.clip(df['minutes'] / (played_gws * 90.0), 0.0, 1.0)
@@ -292,6 +268,49 @@ def apply_transfer_cost(num_transfers):
         else:
             st.session_state.transfer_hit += 4
 
+def simulate_live_autosubs(raw_picks, live_map, gw_fixtures, df_players):
+    team_finished = {}
+    for _, m in gw_fixtures.iterrows():
+        fin = bool(m.get('finished', False))
+        team_finished[m['team_h']] = team_finished.get(m['team_h'], True) and fin
+        team_finished[m['team_a']] = team_finished.get(m['team_a'], True) and fin
+
+    p_team_map = dict(zip(df_players['id'], df_players['team']))
+    p_pos_map = dict(zip(df_players['id'], df_players['Pos']))
+    p_name_map = dict(zip(df_players['id'], df_players['web_name']))
+
+    starters = [p['element'] for p in raw_picks if p['position'] <= 11]
+    bench = [p['element'] for p in sorted(raw_picks, key=lambda x: x['position']) if p['position'] > 11]
+    notes = []
+
+    did_not_play = [
+        pid for pid in starters
+        if team_finished.get(p_team_map.get(pid), False) and live_map.get(pid, {}).get('mins', 0) == 0
+    ]
+
+    for out_id in did_not_play:
+        out_pos = p_pos_map.get(out_id)
+        for in_id in list(bench):
+            in_pos = p_pos_map.get(in_id)
+            if live_map.get(in_id, {}).get('mins', 0) == 0:
+                continue
+            if (out_pos == 'GKP' and in_pos != 'GKP') or (out_pos != 'GKP' and in_pos == 'GKP'):
+                continue
+
+            test_starters = [in_id if x == out_id else x for x in starters]
+            pos_counts = {'GKP': 0, 'DEF': 0, 'MID': 0, 'FWD': 0}
+            for x in test_starters:
+                pos_counts[p_pos_map.get(x, 'MID')] += 1
+
+            if pos_counts['GKP'] == 1 and pos_counts['DEF'] >= 3 and pos_counts['MID'] >= 2 and pos_counts['FWD'] >= 1:
+                starters = test_starters
+                bench.remove(in_id)
+                bench.append(out_id)
+                notes.append(f"🔄 Auto-Sub: {p_name_map.get(in_id)} IN for {p_name_map.get(out_id)}")
+                break
+
+    return starters, bench, notes
+
 def load_user_squad(clean_id):
     headers = {"User-Agent": "Mozilla/5.0"}
     entry_res = requests.get(f"{FPL_API}entry/{int(clean_id)}/", headers=headers, timeout=8).json()
@@ -303,7 +322,7 @@ def load_user_squad(clean_id):
     classic_leagues = entry_res.get('leagues', {}).get('classic', [])
 
     loaded_gw, picks_res = curr_gw, None
-    for try_gw in [next_gw, curr_gw]:
+    for try_gw in [curr_gw, next_gw]:
         r = requests.get(f"{FPL_API}entry/{int(clean_id)}/event/{try_gw}/picks/", headers=headers, timeout=8)
         if r.status_code == 200:
             picks_res, loaded_gw = r.json(), try_gw
@@ -324,6 +343,10 @@ def load_user_squad(clean_id):
         active_picks, bank = raw_picks, picks_res['entry_history']['bank'] / 10.0
 
     live_gw_pts, prev_rank, calc_ft = gw_pts_summary, overall_rank, 1
+    safety_score = int(avg_gw_score * 1.12) if is_gw_live else avg_gw_score
+    players_left_str = "-"
+    live_map, auto_notes = {}, []
+
     try:
         hist_res = requests.get(f"{FPL_API}entry/{int(clean_id)}/history/", headers=headers, timeout=8).json()
         past_gws = hist_res.get('current', [])
@@ -334,9 +357,7 @@ def load_user_squad(clean_id):
         ft = 1
         for g in past_gws:
             ev = g['event']
-            if ev == 1:
-                continue
-            if chips_used.get(ev) in ['wildcard', 'freehit']:
+            if ev == 1 or chips_used.get(ev) in ['wildcard', 'freehit']:
                 continue
             ft = min(max(ft - int(g.get('event_transfers', 0) or 0), 0) + 1, 5)
         if entry_res.get('current_event', curr_gw) == next_gw and picks_res.get('active_chip') not in ['wildcard', 'freehit']:
@@ -344,12 +365,40 @@ def load_user_squad(clean_id):
         calc_ft = ft
 
         live_res = requests.get(f"{FPL_API}event/{loaded_gw}/live/", headers=headers, timeout=8).json()
-        live_pts_map = {el['id']: el['stats']['total_points'] for el in live_res['elements']}
-        calc_live = sum(live_pts_map.get(p['element'], 0) * p['multiplier'] for p in raw_picks) - picks_res['entry_history'].get('event_transfers_cost', 0)
+        for el in live_res['elements']:
+            st_el = el['stats']
+            live_map[el['id']] = {
+                'pts': st_el['total_points'],
+                'mins': st_el['minutes'],
+                'bonus': st_el['bonus']
+            }
+
+        gw_fx = fixtures[fixtures['event'] == loaded_gw]
+        sim_starters, sim_bench, auto_notes = simulate_live_autosubs(raw_picks, live_map, gw_fx, df)
+
+        cap_id_raw = next((p['element'] for p in raw_picks if p.get('is_captain')), raw_picks[0]['element'])
+        vc_id_raw = next((p['element'] for p in raw_picks if p.get('is_vice_captain')), raw_picks[1]['element'])
+        cap_mins = live_map.get(cap_id_raw, {}).get('mins', 0)
+        effective_cap = vc_id_raw if (cap_mins == 0 and cap_id_raw not in sim_starters) else cap_id_raw
+
+        calc_live = 0
+        for pid in sim_starters:
+            mult = 3 if (picks_res.get('active_chip') == '3xc' and pid == effective_cap) else (2 if pid == effective_cap else 1)
+            calc_live += live_map.get(pid, {}).get('pts', 0) * mult
+        if picks_res.get('active_chip') == 'bboost':
+            for pid in sim_bench:
+                calc_live += live_map.get(pid, {}).get('pts', 0)
+
+        calc_live -= picks_res['entry_history'].get('event_transfers_cost', 0)
+
+        p_left = sum(1 for pid in sim_starters if live_map.get(pid, {}).get('mins', 0) == 0)
+        c_left = live_map.get(effective_cap, {}).get('mins', 0) == 0
+        players_left_str = f"{p_left}{' + (C)' if c_left else ''}"
+
         if calc_live > 0 or is_gw_live:
             live_gw_pts = calc_live
             if is_gw_live and overall_rank > 0:
-                overall_rank = max(1, int(overall_rank * (1 - (live_gw_pts - avg_gw_score) * 0.008)))
+                overall_rank = max(1, int(overall_rank * (1 - (live_gw_pts - safety_score) * 0.0085)))
     except Exception:
         pass
 
@@ -370,11 +419,15 @@ def load_user_squad(clean_id):
     st.session_state.user_leagues = classic_leagues
     st.session_state.selected_league_id = None
     st.session_state.selected_league_name = ''
+    st.session_state.live_map = live_map
+    st.session_state.auto_sub_notes = auto_notes
     st.session_state.manager_info = {
         'name': manager_name, 'overall_pts': overall_pts, 'overall_rank': overall_rank,
         'prev_rank': prev_rank, 'live_gw_pts': live_gw_pts, 'gw_rank': gw_rank,
-        'loaded_gw': loaded_gw, 'fh_note': fh_note
+        'loaded_gw': loaded_gw, 'fh_note': fh_note,
+        'safety_score': safety_score, 'players_left': players_left_str
     }
+
 if nav_choice == "⚽ My Team":
     c1, c2, c3 = st.columns([2.1, 0.85, 1.25])
     with c1:
@@ -403,9 +456,20 @@ if nav_choice == "⚽ My Team":
         m = st.session_state.manager_info
         rank_diff = m['prev_rank'] - m['overall_rank']
         arrow = f"<span style='color:#00ff87;'>▲ +{rank_diff:,}</span>" if rank_diff > 0 else (f"<span style='color:#ff2882;'>▼ -{abs(rank_diff):,}</span>" if rank_diff < 0 else "<span style='color:#ffe659;'>➖ 0</span>")
-        sq_label = m['fh_note'] if m['fh_note'] else f"GW {m['loaded_gw']} Squad"
-        live_lbl = f"GW {m['loaded_gw']} Live Points 🔴" if is_gw_live else f"GW {m['loaded_gw']} Points"
-        st.markdown(f"""<div class="kpi-grid"><div class="kpi-card"><div class="kpi-label">Manager</div><div class="kpi-value" style="font-size:14px;">{m['name']}</div><div class="kpi-sub" style="color:#00ff87;">Bank: £{st.session_state.bank_bal:.1f}m • FT: {st.session_state.free_transfers}</div></div><div class="kpi-card"><div class="kpi-label">Overall Rank {'🔴' if is_gw_live else ''}</div><div class="kpi-value">{m['overall_rank']:,}</div><div class="kpi-sub">{arrow} vs prev GW</div></div><div class="kpi-card"><div class="kpi-label">{live_lbl}</div><div class="kpi-value">{m['live_gw_pts']} pts <span style="font-size:11px;color:#a0a0b8;">(Avg {avg_gw_score})</span></div><div class="kpi-sub" style="color:#00ff87;">GW Rank: {m['gw_rank']:,}</div></div><div class="kpi-card"><div class="kpi-label">Season Points</div><div class="kpi-value">{m['overall_pts']:,}</div><div class="kpi-sub" style="color:#ffe659;">{sq_label}</div></div></div>""", unsafe_allow_html=True)
+        live_lbl = f"Live GW {m['loaded_gw']} Points 🔴" if is_gw_live else f"GW {m['loaded_gw']} Points"
+
+        kpi_html = (
+            f'<div class="kpi-grid">'
+            f'<div class="kpi-card" style="border-left-color:#00ff87;"><div class="kpi-label">{live_lbl}</div><div class="kpi-value" style="color:#00ff87;">{m["live_gw_pts"]} pts</div><div class="kpi-sub" style="color:#a0a0b8;">Safety Score: <span style="color:#fff;">{m.get("safety_score", avg_gw_score)}</span> • Avg: {avg_gw_score}</div></div>'
+            f'<div class="kpi-card" style="border-left-color:#ffe659;"><div class="kpi-label">Live Overall Rank</div><div class="kpi-value">{m["overall_rank"]:,}</div><div class="kpi-sub">{arrow} (Old: {m["prev_rank"]:,})</div></div>'
+            f'<div class="kpi-card" style="border-left-color:#38bdf8;"><div class="kpi-label">Players Left</div><div class="kpi-value" style="color:#38bdf8;">{m.get("players_left", "-")}</div><div class="kpi-sub" style="color:#a0a0b8;">Bank: £{st.session_state.bank_bal:.1f}m • FT: {st.session_state.free_transfers}</div></div>'
+            f'<div class="kpi-card" style="border-left-color:#ff2882;"><div class="kpi-label">Manager & Total Pts</div><div class="kpi-value">{m["overall_pts"]:,} pts</div><div class="kpi-sub" style="color:#ffe659;">{m["name"][:28]}</div></div>'
+            f'</div>'
+        )
+        st.markdown(kpi_html, unsafe_allow_html=True)
+
+        if st.session_state.auto_sub_notes:
+            st.info(" | ".join(st.session_state.auto_sub_notes))
 
         b1, b2 = st.columns([1, 1])
         with b1:
@@ -450,7 +514,7 @@ if nav_choice == "⚽ My Team":
         if st.session_state.ai_suggestion is not None:
             sug = st.session_state.ai_suggestion
             if len(sug['sold']) == 0:
-                st.success(f"✅ Your squad is already optimal for GW {active_plan_gw} based on live projections!")
+                st.success(f"✅ Your squad is already optimal for GW {active_plan_gw}!")
             else:
                 st.markdown(f"<div class='ai-box'><b>🤖 AI Transfer Suggestion (GW {active_plan_gw}):</b><br><br>", unsafe_allow_html=True)
                 for s_p, b_p in zip(sug['sold'], sug['bought']):
@@ -483,24 +547,31 @@ if nav_choice == "⚽ My Team":
                 st.session_state.ai_suggestion = None
                 st.rerun()
         with nav_c:
-            st.markdown(f"<div class='gw-banner'>🏟️ GW {active_plan_gw}</div>", unsafe_allow_html=True)
+            st.markdown(f"<div class='gw-banner'>🏟️ GW {active_plan_gw} Pitch (Live Pts + EO%)</div>", unsafe_allow_html=True)
         with nav_r:
             if st.button("Next GW ▶️", disabled=(active_plan_gw >= 38), use_container_width=True):
                 st.session_state.view_gw += 1
                 st.session_state.ai_suggestion = None
                 st.rerun()
 
-        # Prepare instant client-side interactive pitch payload
+        l_map = st.session_state.get('live_map', {})
         all_players_list = []
         for _, r in df.sort_values(by='xPts', ascending=False).iterrows():
+            pid = int(r['id'])
+            p_live = l_map.get(pid, {'pts': 0, 'mins': 0, 'bonus': 0})
+            est_eo = round(min(float(r['Own_%']) * 1.42, 196.0), 1)
             all_players_list.append({
-                'id': int(r['id']),
+                'id': pid,
                 'name': r['web_name'],
                 'team': r['Team'],
                 'team_id': int(r['team']),
                 'pos': r['Pos'],
                 'price': float(r['Price']),
                 'pts': int(r['total_points']),
+                'live_pts': int(p_live['pts']),
+                'mins': int(p_live['mins']),
+                'bonus': int(p_live['bonus']),
+                'eo': est_eo,
                 'xpts': float(r['xPts']),
                 'fix': r['Plan_Fix'],
                 'fdr': int(r['Plan_FDR']),
@@ -519,277 +590,105 @@ if nav_choice == "⚽ My Team":
             'gws': [active_plan_gw, min(active_plan_gw + 1, 38), min(active_plan_gw + 2, 38)],
             'teams': sorted(df['Team'].dropna().unique().tolist())
         })
-        components.html(f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-*{{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}}
-body{{background:transparent;color:#fff;overflow-x:hidden}}
-.top-bar{{display:flex;justify-content:space-between;align-items:center;background:#1a1a2e;border:1px solid #333;border-radius:10px;padding:7px 12px;margin-bottom:6px;font-size:12px}}
-.pill{{background:#37003c;border:1px solid #00ff87;color:#00ff87;padding:3px 9px;border-radius:14px;font-weight:800;font-size:11px}}
-.reset-mini{{background:#2b2b40;color:#fff;border:1px solid #555;padding:4px 10px;border-radius:8px;font-size:11px;font-weight:700;cursor:pointer}}
-.pitch{{background:linear-gradient(180deg,#157a3c 0%,#1f9d4e 50%,#157a3c 100%);border:2px solid rgba(255,255,255,.35);border-radius:14px;padding:10px 4px;position:relative}}
-.row{{display:flex;justify-content:center;align-items:stretch;width:100%;margin:6px 0}}
-.card{{cursor:pointer;flex:1 1 0;max-width:19.4%;min-width:56px;background:rgba(18,22,33,.92);color:#fff;border-radius:8px;text-align:center;box-shadow:0 3px 6px rgba(0,0,0,.45);overflow:hidden;margin:2px;border:1.5px solid transparent;transition:transform .12s,border-color .12s;user-select:none}}
-.card:active{{transform:scale(.95)}}
-.card.selected{{border-color:#ffe659;box-shadow:0 0 12px #ffe659;transform:scale(1.04)}}
-.card.swap-target{{border-color:#00ff87;box-shadow:0 0 10px rgba(0,255,135,.65);animation:pulse 1.1s infinite}}
-@keyframes pulse{{0%,100%{{transform:scale(1)}}50%{{transform:scale(1.03)}}}}
-.c-top{{background:#37003c;color:#e0e0f0;font-size:9px;font-weight:700;padding:2px;display:flex;justify-content:center;align-items:center;gap:3px}}
-.c-name{{font-size:11px;font-weight:800;padding:4px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#fff;color:#111}}
-.c-pts{{background:#1a1a2e;color:#00ff87;font-size:10px;font-weight:900;padding:2px}}
-.c-fix{{font-size:9px;font-weight:800;padding:2px}}
-.badge-c{{background:#00ff87;color:#000;padding:0 4px;border-radius:3px;font-weight:900;font-size:9px}}
-.badge-vc{{background:#ffe659;color:#000;padding:0 4px;border-radius:3px;font-weight:900;font-size:9px}}
-.bench{{background:#131722;border-radius:12px;padding:7px 4px;margin-top:8px;border:1px solid #2d3348}}
-.bench-lbl{{color:#a0a8c0;font-size:10px;font-weight:800;text-align:center;margin-bottom:4px;letter-spacing:.5px}}
-.sub-banner{{display:none;background:#37003c;border:1.5px solid #00ff87;border-radius:10px;padding:8px 12px;margin-bottom:6px;justify-content:space-between;align-items:center;font-size:12px;font-weight:700}}
-.pop-bg{{display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:999;justify-content:center;align-items:center;padding:14px}}
-.pop-menu{{background:#161b28;border:1.5px solid #00ff87;border-radius:14px;width:100%;max-width:290px;overflow:hidden;box-shadow:0 10px 28px rgba(0,0,0,.7)}}
-.pop-hdr{{background:#37003c;padding:10px 14px;display:flex;justify-content:space-between;align-items:center}}
-.pop-item{{width:100%;background:transparent;border:none;border-bottom:1px solid #262d40;color:#fff;padding:12px 15px;text-align:left;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:10px}}
-.pop-item:hover{{background:#22293d}}
-.tr-sheet{{display:none;position:fixed;inset:0;background:#0f131d;z-index:1000;flex-direction:column;padding:10px}}
-.tr-top{{display:flex;justify-content:space-between;align-items:center;padding-bottom:8px;border-bottom:1px solid #2a3142}}
-.tr-filters{{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:6px;margin:8px 0}}
-.tr-inp{{background:#1a2030;border:1px solid #3a4258;color:#fff;padding:7px 9px;border-radius:8px;font-size:12px;width:100%}}
-.tr-list{{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px}}
-.tr-row{{background:#181e2c;border:1px solid #2b3346;border-radius:10px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center;cursor:pointer}}
-.tr-row:hover{{border-color:#00ff87}}
-.fdr-pill{{padding:2px 5px;border-radius:4px;font-size:9px;font-weight:800;margin-right:3px;display:inline-block}}
-</style></head><body>
-<div class="top-bar">
-  <div><span class="pill" id="bankPill">£0.0m in bank</span> <span class="pill" id="ftPill" style="border-color:#ffe659;color:#ffe659">1 FT</span></div>
-  <div style="font-weight:800;color:#fff" id="xptsPill">Projected: 0.0 xPts</div>
-  <button class="reset-mini" onclick="resetLocal()">↺ Reset</button>
-</div>
-<div id="subBanner" class="sub-banner">
-  <span id="subText">Tap a highlighted player to swap</span>
-  <button onclick="cancelSub()" style="background:#ff2882;color:#fff;border:none;border-radius:6px;padding:3px 9px;font-weight:800;cursor:pointer">Cancel</button>
-</div>
-<div id="pitchRoot"></div>
-<div id="popBg" class="pop-bg" onclick="if(event.target===this)closePop()">
-  <div class="pop-menu">
-    <div class="pop-hdr">
-      <div><div id="popName" style="font-weight:900;font-size:15px;color:#00ff87"></div><div id="popSub" style="font-size:11px;color:#ccc"></div></div>
-      <button onclick="closePop()" style="background:none;border:none;color:#fff;font-size:16px;cursor:pointer">✕</button>
-    </div>
-    <div id="popActions"></div>
-  </div>
-</div>
-<div id="trSheet" class="tr-sheet">
-  <div class="tr-top">
-    <div><div id="trTitle" style="font-size:16px;font-weight:900;color:#00ff87">Add Player</div><div id="trBudInfo" style="font-size:11px;color:#aaa"></div></div>
-    <button onclick="closeTr()" style="background:#262d40;color:#fff;border:none;border-radius:50%;width:30px;height:30px;font-weight:900;cursor:pointer">✕</button>
-  </div>
-  <div class="tr-filters">
-    <input id="trQ" class="tr-inp" placeholder="🔍 Search name..." oninput="renderTrList()">
-    <select id="trTeam" class="tr-inp" onchange="renderTrList()"><option value="ALL">Team: All</option></select>
-    <select id="trSort" class="tr-inp" onchange="renderTrList()">
-      <option value="xpts">Sort: xPts</option>
-      <option value="pts">Sort: Points</option>
-      <option value="price_hi">Price: High</option>
-      <option value="price_lo">Price: Low</option>
-    </select>
-  </div>
-  <div id="trList" class="tr-list"></div>
-</div>
-<script>
-const INIT = {pitch_state_json};
-const PMAP = {{}}; INIT.players.forEach(p => PMAP[p.id] = p);
-let ST = JSON.parse(JSON.stringify({{
-  squad: INIT.squad, starters: INIT.starters, bench: INIT.bench,
-  cap: INIT.cap, vc: INIT.vc, bank: INIT.bank, ft: INIT.ft, hit: 0
-}}));
+
+        p_css = "<style>*{box-sizing:border-box;margin:0;padding:0;font-family:sans-serif}body{background:transparent;color:#fff;overflow-x:hidden}.top-bar{display:flex;justify-content:space-between;align-items:center;background:#1a1a2e;border:1px solid #333;border-radius:10px;padding:7px 12px;margin-bottom:6px;font-size:12px}.pill{background:#37003c;border:1px solid #00ff87;color:#00ff87;padding:3px 9px;border-radius:14px;font-weight:800;font-size:11px}.reset-mini{background:#2b2b40;color:#fff;border:1px solid #555;padding:4px 10px;border-radius:8px;font-size:11px;font-weight:700;cursor:pointer}.pitch{background:linear-gradient(180deg,#157a3c 0%,#1f9d4e 50%,#157a3c 100%);border:2px solid rgba(255,255,255,.35);border-radius:14px;padding:10px 4px;position:relative}.row{display:flex;justify-content:center;align-items:stretch;width:100%;margin:6px 0}.card{cursor:pointer;flex:1 1 0;max-width:19.4%;min-width:56px;background:rgba(18,22,33,.92);color:#fff;border-radius:8px;text-align:center;box-shadow:0 3px 6px rgba(0,0,0,.45);overflow:hidden;margin:2px;border:1.5px solid transparent;user-select:none}.card.selected{border-color:#ffe659;box-shadow:0 0 12px #ffe659;transform:scale(1.04)}.card.swap-target{border-color:#00ff87;box-shadow:0 0 10px rgba(0,255,135,.65)}.c-top{background:#37003c;color:#e0e0f0;font-size:9px;font-weight:700;padding:2px;display:flex;justify-content:center;align-items:center;gap:3px}.c-name{font-size:11px;font-weight:800;padding:4px 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#fff;color:#111}.c-pts{font-size:10px;font-weight:900;padding:2px}.c-fix{font-size:9px;font-weight:800;padding:2px}.badge-c{background:#00ff87;color:#000;padding:0 4px;border-radius:3px;font-weight:900;font-size:9px}.badge-vc{background:#ffe659;color:#000;padding:0 4px;border-radius:3px;font-weight:900;font-size:9px}.bench{background:#131722;border-radius:12px;padding:7px 4px;margin-top:8px;border:1px solid #2d3348}.bench-lbl{color:#a0a8c0;font-size:10px;font-weight:800;text-align:center;margin-bottom:4px}.sub-banner{display:none;background:#37003c;border:1.5px solid #00ff87;border-radius:10px;padding:8px 12px;margin-bottom:6px;justify-content:space-between;align-items:center;font-size:12px;font-weight:700}.pop-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:999;justify-content:center;align-items:center;padding:14px}.pop-menu{background:#161b28;border:1.5px solid #00ff87;border-radius:14px;width:100%;max-width:290px;overflow:hidden}.pop-hdr{background:#37003c;padding:10px 14px;display:flex;justify-content:space-between;align-items:center}.pop-item{width:100%;background:transparent;border:none;border-bottom:1px solid #262d40;color:#fff;padding:12px 15px;text-align:left;font-size:13px;font-weight:700;cursor:pointer}.tr-sheet{display:none;position:fixed;inset:0;background:#0f131d;z-index:1000;flex-direction:column;padding:10px}.tr-top{display:flex;justify-content:space-between;align-items:center;padding-bottom:8px;border-bottom:1px solid #2a3142}.tr-filters{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:6px;margin:8px 0}.tr-inp{background:#1a2030;border:1px solid #3a4258;color:#fff;padding:7px 9px;border-radius:8px;font-size:12px;width:100%}.tr-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px}.tr-row{background:#181e2c;border:1px solid #2b3346;border-radius:10px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center;cursor:pointer}.fdr-pill{padding:2px 5px;border-radius:4px;font-size:9px;font-weight:800;margin-right:3px;display:inline-block}</style>"
+        p_body = '<div class="top-bar"><div><span class="pill" id="bankPill">£0.0m</span> <span class="pill" id="ftPill" style="border-color:#ffe659;color:#ffe659">1 FT</span></div><div style="font-weight:800;color:#fff" id="xptsPill">0.0 xPts</div><button class="reset-mini" onclick="resetLocal()">↺ Reset</button></div><div id="subBanner" class="sub-banner"><span id="subText">Tap player</span><button onclick="cancelSub()" style="background:#ff2882;color:#fff;border:none;border-radius:6px;padding:3px 9px;font-weight:800">Cancel</button></div><div id="pitchRoot"></div><div id="popBg" class="pop-bg" onclick="if(event.target===this)closePop()"><div class="pop-menu"><div class="pop-hdr"><div><div id="popName" style="font-weight:900;font-size:15px;color:#00ff87"></div><div id="popSub" style="font-size:11px;color:#ccc"></div></div><button onclick="closePop()" style="background:none;border:none;color:#fff;font-size:16px">✕</button></div><div id="popActions"></div></div></div><div id="trSheet" class="tr-sheet"><div class="tr-top"><div><div id="trTitle" style="font-size:16px;font-weight:900;color:#00ff87">Add Player</div><div id="trBudInfo" style="font-size:11px;color:#aaa"></div></div><button onclick="closeTr()" style="background:#262d40;color:#fff;border:none;border-radius:50%;width:30px;height:30px;font-weight:900">✕</button></div><div class="tr-filters"><input id="trQ" class="tr-inp" placeholder="Search..." oninput="renderTrList()"><select id="trTeam" class="tr-inp" onchange="renderTrList()"><option value="ALL">Team: All</option></select><select id="trSort" class="tr-inp" onchange="renderTrList()"><option value="xpts">Sort: xPts</option><option value="pts">Sort: Points</option><option value="price_hi">Price: High</option><option value="price_lo">Price: Low</option></select></div><div id="trList" class="tr-list"></div></div>'
+        p_js_1 = """<script>
+const INIT = __PITCH_DATA__;
+const PMAP = {}; INIT.players.forEach(p => PMAP[p.id] = p);
+let ST = JSON.parse(JSON.stringify({squad: INIT.squad, starters: INIT.starters, bench: INIT.bench, cap: INIT.cap, vc: INIT.vc, bank: INIT.bank, ft: INIT.ft, hit: 0}));
 let activeId = null, subModeId = null, trOutId = null;
-
 const tSel = document.getElementById('trTeam');
-INIT.teams.forEach(t => {{ const o = document.createElement('option'); o.value = t; o.innerText = t; tSel.appendChild(o); }});
-
-function fdrStyle(fdr){{
-  if(fdr <= 2) return 'background:#00ff87;color:#000';
-  if(fdr === 3) return 'background:#ffe659;color:#000';
-  return 'background:#ff2882;color:#fff';
-}}
-
-function isValidSwap(idA, idB){{
+INIT.teams.forEach(t => { const o = document.createElement('option'); o.value = t; o.innerText = t; tSel.appendChild(o); });
+function fdrStyle(fdr){ if(fdr <= 2) return 'background:#00ff87;color:#000'; if(fdr === 3) return 'background:#ffe659;color:#000'; return 'background:#ff2882;color:#fff'; }
+function isValidSwap(idA, idB){
   if(idA === idB) return false;
   const aSt = ST.starters.includes(idA), bSt = ST.starters.includes(idB);
-  if(aSt && bSt) return true;
-  if(!aSt && !bSt) return true;
+  if(aSt && bSt) return true; if(!aSt && !bSt) return true;
   const outId = aSt ? idA : idB, inId = aSt ? idB : idA;
   const nextSt = ST.starters.map(x => x === outId ? inId : x);
   let gkp=0, def=0, mid=0, fwd=0;
-  nextSt.forEach(id => {{
-    const pos = PMAP[id].pos;
-    if(pos==='GKP') gkp++; else if(pos==='DEF') def++; else if(pos==='MID') mid++; else if(pos==='FWD') fwd++;
-  }});
+  nextSt.forEach(id => { const pos = PMAP[id].pos; if(pos==='GKP') gkp++; else if(pos==='DEF') def++; else if(pos==='MID') mid++; else if(pos==='FWD') fwd++; });
   return gkp === 1 && def >= 3 && mid >= 2 && fwd >= 1;
-}}
-
-function render(){{
-  const hitTxt = ST.hit > 0 ? ` (-${{ST.hit}} pts)` : '';
-  document.getElementById('bankPill').innerText = `£${{ST.bank.toFixed(1)}}m in bank`;
-  document.getElementById('ftPill').innerText = `${{ST.ft}} FT${{hitTxt}}`;
-  let totX = 0;
-  ST.starters.forEach(id => {{ const p = PMAP[id]; totX += p.xpts * (id === ST.cap ? 2 : 1); }});
-  document.getElementById('xptsPill').innerText = `Projected: ${{totX.toFixed(1)}} xPts`;
-
+}
+function render(){
+  const hitTxt = ST.hit > 0 ? ' (-' + ST.hit + ' pts)' : '';
+  document.getElementById('bankPill').innerText = '£' + ST.bank.toFixed(1) + 'm in bank';
+  document.getElementById('ftPill').innerText = ST.ft + ' FT' + hitTxt;
+  let totX = 0; ST.starters.forEach(id => { const p = PMAP[id]; totX += p.xpts * (id === ST.cap ? 2 : 1); });
+  document.getElementById('xptsPill').innerText = 'Projected: ' + totX.toFixed(1) + ' xPts';
   const sb = document.getElementById('subBanner');
-  if(subModeId){{
-    sb.style.display = 'flex';
-    document.getElementById('subText').innerText = `🔄 Swapping ${{PMAP[subModeId].name}} — Tap a green highlighted player`;
-  }} else {{
-    sb.style.display = 'none';
-  }}
-
-  const byPos = {{GKP:[], DEF:[], MID:[], FWD:[]}};
-  ST.starters.forEach(id => byPos[PMAP[id].pos].push(PMAP[id]));
-
-  const cardHtml = (p, isBench) => {{
-    let cls = 'card';
-    if(subModeId === p.id) cls += ' selected';
-    else if(subModeId && isValidSwap(subModeId, p.id)) cls += ' swap-target';
+  if(subModeId){ sb.style.display = 'flex'; document.getElementById('subText').innerText = 'Swapping ' + PMAP[subModeId].name; } else { sb.style.display = 'none'; }
+  const byPos = {GKP:[], DEF:[], MID:[], FWD:[]}; ST.starters.forEach(id => byPos[PMAP[id].pos].push(PMAP[id]));
+  const cardHtml = (p, isBench) => {
+    let cls = 'card'; if(subModeId === p.id) cls += ' selected'; else if(subModeId && isValidSwap(subModeId, p.id)) cls += ' swap-target';
     const badge = p.id === ST.cap ? '<span class="badge-c">C</span>' : (p.id === ST.vc ? '<span class="badge-vc">VC</span>' : '');
-    const topTxt = isBench ? `${{p.pos}} • £${{p.price}}m` : `${{p.team}} £${{p.price}}m`;
-    return `<div class="${{cls}}" onclick="onCardClick(${{p.id}})">
-      <div class="c-top">${{topTxt}} ${{badge}}</div>
-      <div class="c-name">${{p.name}}</div>
-      <div class="c-pts">${{p.xpts}} xPts</div>
-      <div class="c-fix" style="${{fdrStyle(p.fdr)}}">${{p.fix}}</div>
-    </div>`;
-  }};
+    const mult = p.id === ST.cap ? 2 : 1;
+    const bonusTxt = p.bonus > 0 ? ' (+' + p.bonus + 'B)' : '';
+    const ptsLabel = p.mins > 0 ? (p.live_pts * mult) + ' pts' + bonusTxt : p.xpts + ' xPts';
+    const ptsBg = p.mins > 0 ? 'background:#00ff87;color:#000;' : 'background:#1a1a2e;color:#00ff87;';
+    const topTxt = isBench ? p.pos + ' • EO ' + p.eo + '%' : p.team + ' • EO ' + p.eo + '%';
+    return '<div class="' + cls + '" onclick="onCardClick(' + p.id + ')"><div class="c-top">' + topTxt + ' ' + badge + '</div><div class="c-name">' + p.name + '</div><div class="c-pts" style="' + ptsBg + '">' + ptsLabel + '</div><div class="c-fix" style="' + fdrStyle(p.fdr) + '">' + p.fix + '</div></div>';
+  };
+  document.getElementById('pitchRoot').innerHTML = '<div class="pitch"><div class="row">' + byPos.GKP.map(p=>cardHtml(p,false)).join('') + '</div><div class="row">' + byPos.DEF.map(p=>cardHtml(p,false)).join('') + '</div><div class="row">' + byPos.MID.map(p=>cardHtml(p,false)).join('') + '</div><div class="row">' + byPos.FWD.map(p=>cardHtml(p,false)).join('') + '</div></div><div class="bench"><div class="bench-lbl">SUBSTITUTES</div><div class="row">' + ST.bench.map(id=>cardHtml(PMAP[id],true)).join('') + '</div></div>';
+}"""
 
-  document.getElementById('pitchRoot').innerHTML = `
-    <div class="pitch">
-      <div class="row">${{byPos.GKP.map(p=>cardHtml(p,false)).join('')}}</div>
-      <div class="row">${{byPos.DEF.map(p=>cardHtml(p,false)).join('')}}</div>
-      <div class="row">${{byPos.MID.map(p=>cardHtml(p,false)).join('')}}</div>
-      <div class="row">${{byPos.FWD.map(p=>cardHtml(p,false)).join('')}}</div>
-    </div>
-    <div class="bench">
-      <div class="bench-lbl">SUBSTITUTES (TAP TO REORDER OR SUB)</div>
-      <div class="row">${{ST.bench.map(id=>cardHtml(PMAP[id],true)).join('')}}</div>
-    </div>`;
-}}
-
-function onCardClick(id){{
-  if(subModeId){{
-    if(id === subModeId){{ cancelSub(); return; }}
-    if(isValidSwap(subModeId, id)){{
+        p_js_2 = """
+function onCardClick(id){
+  if(subModeId){
+    if(id === subModeId){ cancelSub(); return; }
+    if(isValidSwap(subModeId, id)){
       const aSt = ST.starters.includes(subModeId), bSt = ST.starters.includes(id);
-      if(aSt && bSt){{
-        const i1 = ST.starters.indexOf(subModeId), i2 = ST.starters.indexOf(id);
-        [ST.starters[i1], ST.starters[i2]] = [ST.starters[i2], ST.starters[i1]];
-      }} else if(!aSt && !bSt){{
-        const i1 = ST.bench.indexOf(subModeId), i2 = ST.bench.indexOf(id);
-        [ST.bench[i1], ST.bench[i2]] = [ST.bench[i2], ST.bench[i1]];
-      }} else {{
-        const outId = aSt ? subModeId : id, inId = aSt ? id : subModeId;
-        ST.starters = ST.starters.map(x => x === outId ? inId : x);
-        ST.bench = ST.bench.map(x => x === inId ? outId : x);
-        if(ST.cap === outId) ST.cap = inId;
-        if(ST.vc === outId) ST.vc = inId;
-      }}
-      subModeId = null;
-      render();
-    }}
-    return;
-  }}
-  activeId = id;
-  const p = PMAP[id], isSt = ST.starters.includes(id);
-  document.getElementById('popName').innerText = `${{p.name}} (${{p.pos}})`;
-  document.getElementById('popSub').innerText = `${{p.team}} • £${{p.price}}m • Next: ${{p.fix}} • ${{p.xpts}} xPts`;
+      if(aSt && bSt){ const i1 = ST.starters.indexOf(subModeId), i2 = ST.starters.indexOf(id); [ST.starters[i1], ST.starters[i2]] = [ST.starters[i2], ST.starters[i1]]; }
+      else if(!aSt && !bSt){ const i1 = ST.bench.indexOf(subModeId), i2 = ST.bench.indexOf(id); [ST.bench[i1], ST.bench[i2]] = [ST.bench[i2], ST.bench[i1]]; }
+      else { const outId = aSt ? subModeId : id, inId = aSt ? id : subModeId; ST.starters = ST.starters.map(x => x === outId ? inId : x); ST.bench = ST.bench.map(x => x === inId ? outId : x); if(ST.cap === outId) ST.cap = inId; if(ST.vc === outId) ST.vc = inId; }
+      subModeId = null; render();
+    } return;
+  }
+  activeId = id; const p = PMAP[id], isSt = ST.starters.includes(id);
+  document.getElementById('popName').innerText = p.name + ' (' + p.pos + ')';
+  document.getElementById('popSub').innerText = p.team + ' • £' + p.price + 'm • EO: ' + p.eo + '% • Live: ' + p.live_pts + ' pts';
   let btns = '';
-  if(isSt){{
-    btns += `<button class="pop-item" onclick="setCap(${{id}})">©️ Make Captain</button>`;
-    btns += `<button class="pop-item" onclick="setVc(${{id}})">✌️ Make Vice-Captain</button>`;
-  }}
-  btns += `<button class="pop-item" onclick="startSub(${{id}})">🔄 Substitute / Reorder</button>`;
-  btns += `<button class="pop-item" onclick="openTr(${{id}})">🔁 Transfer Out</button>`;
-  document.getElementById('popActions').innerHTML = btns;
-  document.getElementById('popBg').style.display = 'flex';
-}}
-
-function closePop(){{ document.getElementById('popBg').style.display = 'none'; }}
-function setCap(id){{ if(ST.vc === id) ST.vc = ST.cap; ST.cap = id; closePop(); render(); }}
-function setVc(id){{ if(ST.cap === id) ST.cap = ST.vc; ST.vc = id; closePop(); render(); }}
-function startSub(id){{ subModeId = id; closePop(); render(); }}
-function cancelSub(){{ subModeId = null; render(); }}
-
-function openTr(id){{
-  trOutId = id; closePop();
-  const p = PMAP[id], maxBud = +(p.price + ST.bank).toFixed(1);
-  const posName = {{GKP:'goalkeeper',DEF:'defender',MID:'midfielder',FWD:'forward'}}[p.pos];
-  document.getElementById('trTitle').innerText = `Add ${{posName}} (Out: ${{p.name}})`;
-  document.getElementById('trBudInfo').innerText = `Max Budget: £${{maxBud.toFixed(1)}}m • Next 3 GWs: GW${{INIT.gws[0]}}, GW${{INIT.gws[1]}}, GW${{INIT.gws[2]}}`;
-  document.getElementById('trQ').value = '';
-  document.getElementById('trTeam').value = 'ALL';
-  document.getElementById('trSheet').style.display = 'flex';
-  renderTrList();
-}}
-function closeTr(){{ document.getElementById('trSheet').style.display = 'none'; }}
-
-function renderTrList(){{
-  const outP = PMAP[trOutId], maxBud = +(outP.price + ST.bank).toFixed(1);
-  const q = document.getElementById('trQ').value.toLowerCase();
-  const tm = document.getElementById('trTeam').value;
-  const srt = document.getElementById('trSort').value;
-
-  const teamCounts = {{}};
-  ST.squad.forEach(id => {{ if(id !== trOutId) teamCounts[PMAP[id].team] = (teamCounts[PMAP[id].team]||0) + 1; }});
-
-  let list = INIT.players.filter(p =>
-    p.pos === outP.pos &&
-    !ST.squad.includes(p.id) &&
-    p.price <= maxBud &&
-    (teamCounts[p.team]||0) < 3 &&
-    (tm === 'ALL' || p.team === tm) &&
-    (p.name.toLowerCase().includes(q) || p.team.toLowerCase().includes(q))
-  );
-
-  if(srt === 'pts') list.sort((a,b) => b.pts - a.pts);
-  else if(srt === 'price_hi') list.sort((a,b) => b.price - a.price);
-  else if(srt === 'price_lo') list.sort((a,b) => a.price - b.price);
-  else list.sort((a,b) => b.xpts - a.xpts);
-
-  document.getElementById('trList').innerHTML = list.slice(0, 60).map(p => {{
-    const fixHtml = (p.n3||[]).map(f => `<span class="fdr-pill" style="${{fdrStyle(f.fdr)}}">${{f.opp}}</span>`).join('');
-    return `<div class="tr-row" onclick="confirmTr(${{p.id}})">
-      <div>
-        <div style="font-weight:800;font-size:13px">${{p.name}} <span style="color:#aaa;font-size:11px">(${{p.team}} • £${{p.price}}m)</span></div>
-        <div style="margin-top:4px">${{fixHtml}}</div>
-      </div>
-      <div style="text-align:right">
-        <div style="color:#00ff87;font-weight:900;font-size:13px">${{p.xpts}} xPts</div>
-        <div style="color:#aaa;font-size:11px">${{p.pts}} pts</div>
-      </div>
-    </div>`;
-  }}).join('') || '<div style="text-align:center;color:#aaa;padding:20px">No matching players within budget</div>';
-}}
-
-function confirmTr(inId){{
+  if(isSt){ btns += '<button class="pop-item" onclick="setCap(' + id + ')">©️ Make Captain</button><button class="pop-item" onclick="setVc(' + id + ')">✌️ Make Vice-Captain</button>'; }
+  btns += '<button class="pop-item" onclick="startSub(' + id + ')">🔄 Substitute / Reorder</button><button class="pop-item" onclick="openTr(' + id + ')">🔁 Transfer Out</button>';
+  document.getElementById('popActions').innerHTML = btns; document.getElementById('popBg').style.display = 'flex';
+}
+function closePop(){ document.getElementById('popBg').style.display = 'none'; }
+function setCap(id){ if(ST.vc === id) ST.vc = ST.cap; ST.cap = id; closePop(); render(); }
+function setVc(id){ if(ST.cap === id) ST.cap = ST.vc; ST.vc = id; closePop(); render(); }
+function startSub(id){ subModeId = id; closePop(); render(); }
+function cancelSub(){ subModeId = null; render(); }
+function openTr(id){
+  trOutId = id; closePop(); const p = PMAP[id], maxBud = +(p.price + ST.bank).toFixed(1);
+  document.getElementById('trTitle').innerText = 'Transfer Out: ' + p.name;
+  document.getElementById('trBudInfo').innerText = 'Max Budget: £' + maxBud.toFixed(1) + 'm';
+  document.getElementById('trQ').value = ''; document.getElementById('trTeam').value = 'ALL'; document.getElementById('trSheet').style.display = 'flex'; renderTrList();
+}
+function closeTr(){ document.getElementById('trSheet').style.display = 'none'; }
+function renderTrList(){
+  const outP = PMAP[trOutId], maxBud = +(outP.price + ST.bank).toFixed(1), q = document.getElementById('trQ').value.toLowerCase(), tm = document.getElementById('trTeam').value, srt = document.getElementById('trSort').value;
+  const teamCounts = {}; ST.squad.forEach(id => { if(id !== trOutId) teamCounts[PMAP[id].team] = (teamCounts[PMAP[id].team]||0) + 1; });
+  let list = INIT.players.filter(p => p.pos === outP.pos && !ST.squad.includes(p.id) && p.price <= maxBud && (teamCounts[p.team]||0) < 3 && (tm === 'ALL' || p.team === tm) && (p.name.toLowerCase().includes(q) || p.team.toLowerCase().includes(q)));
+  if(srt === 'pts') list.sort((a,b) => b.pts - a.pts); else if(srt === 'price_hi') list.sort((a,b) => b.price - a.price); else if(srt === 'price_lo') list.sort((a,b) => a.price - b.price); else list.sort((a,b) => b.xpts - a.xpts);
+  document.getElementById('trList').innerHTML = list.slice(0, 60).map(p => {
+    const fixHtml = (p.n3||[]).map(f => '<span class="fdr-pill" style="' + fdrStyle(f.fdr) + '">' + f.opp + '</span>').join('');
+    return '<div class="tr-row" onclick="confirmTr(' + p.id + ')"><div><div style="font-weight:800;font-size:13px">' + p.name + ' (' + p.team + ' • £' + p.price + 'm)</div><div style="margin-top:4px">' + fixHtml + '</div></div><div style="text-align:right"><div style="color:#00ff87;font-weight:900;font-size:13px">' + p.xpts + ' xPts</div></div></div>';
+  }).join('') || 'No players found';
+}
+function confirmTr(inId){
   const outP = PMAP[trOutId], inP = PMAP[inId];
-  ST.squad = ST.squad.map(x => x === trOutId ? inId : x);
-  ST.starters = ST.starters.map(x => x === trOutId ? inId : x);
-  ST.bench = ST.bench.map(x => x === trOutId ? inId : x);
-  if(ST.cap === trOutId) ST.cap = inId;
-  if(ST.vc === trOutId) ST.vc = inId;
-  ST.bank = +(ST.bank + outP.price - inP.price).toFixed(1);
-  if(ST.ft > 0) ST.ft -= 1; else ST.hit += 4;
-  closeTr();
-  render();
-}}
-
-function resetLocal(){{
-  ST = JSON.parse(JSON.stringify({{
-    squad: INIT.squad, starters: INIT.starters, bench: INIT.bench,
-    cap: INIT.cap, vc: INIT.vc, bank: INIT.bank, ft: INIT.ft, hit: 0
-  }}));
-  subModeId = null;
-  render();
-}}
+  ST.squad = ST.squad.map(x => x === trOutId ? inId : x); ST.starters = ST.starters.map(x => x === trOutId ? inId : x); ST.bench = ST.bench.map(x => x === trOutId ? inId : x);
+  if(ST.cap === trOutId) ST.cap = inId; if(ST.vc === trOutId) ST.vc = inId;
+  ST.bank = +(ST.bank + outP.price - inP.price).toFixed(1); if(ST.ft > 0) ST.ft -= 1; else ST.hit += 4; closeTr(); render();
+}
+function resetLocal(){ ST = JSON.parse(JSON.stringify({squad: INIT.squad, starters: INIT.starters, bench: INIT.bench, cap: INIT.cap, vc: INIT.vc, bank: INIT.bank, ft: INIT.ft, hit: 0})); subModeId = null; render(); }
 render();
-</script></body></html>""", height=510)
+</script>"""
+
+        full_html = (p_css + p_body + p_js_1 + p_js_2).replace("__PITCH_DATA__", pitch_state_json)
+        components.html(full_html, height=510)
     else:
-        st.info("💡 Enter your **FPL Team ID** in the box above and click the green **Enter** button to load your squad!")
+        st.info("💡 Enter your **FPL Team ID** in the box above and click the green **Enter** button to load your live squad, rank & EO%!")
 elif nav_choice == "🔴 Live Score":
     st.subheader(f"🔴 GW {curr_gw} Live Match Center & Bonus Points")
     gw_fixtures = fixtures[fixtures['event'] == curr_gw].copy()
@@ -813,7 +712,7 @@ elif nav_choice == "🔴 Live Score":
                     if h_list or a_list:
                         stats_lines.append(f"<b>{label}:</b> {', '.join(h_list + a_list)}")
             stats_html = "<br>".join(stats_lines) if stats_lines else "<span style='color:#a0a0b8;'>Match stats will update after kickoff</span>"
-            st.markdown(f"""<div class="match-card"><div style="display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:900;"><span>{h_team} <span style="color:#00ff87;">{h_sc} - {a_sc}</span> {a_team}</span><span style="font-size:12px;color:#ffe659;">{status}</span></div><div style="font-size:12px;margin-top:6px;line-height:1.5;">{stats_html}</div></div>""", unsafe_allow_html=True)
+            st.markdown(f'<div class="match-card"><div style="display:flex;justify-content:space-between;align-items:center;font-size:16px;font-weight:900;"><span>{h_team} <span style="color:#00ff87;">{h_sc} - {a_sc}</span> {a_team}</span><span style="font-size:12px;color:#ffe659;">{status}</span></div><div style="font-size:12px;margin-top:6px;line-height:1.5;">{stats_html}</div></div>', unsafe_allow_html=True)
 
 elif nav_choice == "🏆 Leagues":
     st.subheader("🏆 Mini Leagues")
@@ -873,7 +772,7 @@ elif nav_choice == "🏆 Leagues":
             except Exception:
                 st.error("⚠️ Unable to load league standings right now. Please try again.")
 elif nav_choice == "📋 All Players":
-    st.subheader(f"📋 All {len(df)} FPL Players — Click Any Column Header to Sort (High ↔ Low)")
+    st.subheader(f"📋 All {len(df)} FPL Players — Click Any Column Header to Sort")
     f1, f2, f3, f4 = st.columns([2, 1.2, 1, 1])
     with f1:
         q_name = st.text_input("🔍 Search Player", placeholder="Type player name...")
@@ -898,7 +797,6 @@ elif nav_choice == "📋 All Players":
         'Form', 'xG_90', 'xA_90', 'CS_%', 'xDefCon', 'xPts'
     ]].copy()
     show_df.columns = ['Player', 'Team', 'Pos', f'GW{active_plan_gw}', 'Price', 'Own%', 'Pts', 'Form', 'xG/90', 'xA/90', 'CS%', 'xDefCon', 'xPts']
-    st.caption(f"Showing **{len(show_df)}** players • Tap any column header (Price, xG/90, xA/90, Pts, xPts, etc.) to toggle High → Low or Low → High.")
     st.dataframe(
         show_df,
         use_container_width=True,
@@ -918,49 +816,61 @@ elif nav_choice == "📋 All Players":
     )
 
 elif nav_choice == "💰 Price Changes":
-    st.subheader("💰 Live Price Change Predictions & Total Transfers")
-    st.caption("Click any column header to sort. Prob % reflects likelihood of tonight's price change based on live FPL net transfer momentum.")
+    st.subheader("💰 LiveFPL Style Price Change Tracker & Target Progress")
+    p_search = st.text_input("🔍 Filter player by name or team...", placeholder="e.g. Salah, Isak, ARS...")
+
+    df_price = df.copy()
+    if p_search.strip():
+        pq = p_search.strip().lower()
+        df_price = df_price[
+            df_price['web_name'].str.lower().str.contains(pq, na=False) |
+            df_price['Team'].str.lower().str.contains(pq, na=False)
+        ]
+
     c1, c2 = st.columns(2)
     with c1:
-        st.write("🔥 **Top 20 Price Risers**")
-        risers = df.sort_values(by=['Target_Pct', 'GW_Net'], ascending=[False, False])[[
-            'web_name', 'Team', 'Price', 'Own_%', 'Total_In', 'Total_Out', 'GW_Net', 'Prob_%', 'Price_Trend'
-        ]].head(20).copy()
-        risers.columns = ['Player', 'Team', 'Price', 'Own%', 'Total In', 'Total Out', 'GW Net', 'Prob %', 'Status']
+        st.write("🔥 **Top Price Risers (Target Progress %)**")
+        risers = df_price[df_price['Target_Pct'] > 0].sort_values(by=['Target_Pct', 'GW_Net'], ascending=[False, False])[[
+            'web_name', 'Team', 'Price', 'Own_%', 'GW_Net', 'Target_Pct', 'Prob_%', 'Price_Trend'
+        ]].head(25).copy()
+        risers['Progress_Bar'] = risers['Target_Pct'].clip(0, 110)
+        risers = risers[['web_name', 'Team', 'Price', 'Own_%', 'GW_Net', 'Progress_Bar', 'Prob_%', 'Price_Trend']]
+        risers.columns = ['Player', 'Team', 'Price', 'Own%', 'GW Net', 'Target', 'Prob %', 'Status']
         st.dataframe(
             risers,
             use_container_width=True,
             hide_index=True,
-            height=580,
+            height=600,
             column_config={
                 "Price": st.column_config.NumberColumn("Price", format="£%.1fm"),
                 "Own%": st.column_config.NumberColumn("Own%", format="%.1f%%"),
-                "Total In": st.column_config.NumberColumn("Total In", format="%d"),
-                "Total Out": st.column_config.NumberColumn("Total Out", format="%d"),
                 "GW Net": st.column_config.NumberColumn("GW Net", format="%+d"),
+                "Target": st.column_config.ProgressColumn("Target %", format="%.1f%%", min_value=0, max_value=110),
                 "Prob %": st.column_config.NumberColumn("Prob %", format="%d%%"),
             }
         )
     with c2:
-        st.write("❄️ **Top 20 Price Fallers**")
-        fallers = df.sort_values(by=['Target_Pct', 'GW_Net'], ascending=[True, True])[[
-            'web_name', 'Team', 'Price', 'Own_%', 'Total_In', 'Total_Out', 'GW_Net', 'Prob_%', 'Price_Trend'
-        ]].head(20).copy()
-        fallers.columns = ['Player', 'Team', 'Price', 'Own%', 'Total In', 'Total Out', 'GW Net', 'Prob %', 'Status']
+        st.write("❄️ **Top Price Fallers (Target Progress %)**")
+        fallers = df_price[df_price['Target_Pct'] < 0].sort_values(by=['Target_Pct', 'GW_Net'], ascending=[True, True])[[
+            'web_name', 'Team', 'Price', 'Own_%', 'GW_Net', 'Target_Pct', 'Prob_%', 'Price_Trend'
+        ]].head(25).copy()
+        fallers['Progress_Bar'] = fallers['Target_Pct'].abs().clip(0, 110)
+        fallers = fallers[['web_name', 'Team', 'Price', 'Own_%', 'GW_Net', 'Progress_Bar', 'Prob_%', 'Price_Trend']]
+        fallers.columns = ['Player', 'Team', 'Price', 'Own%', 'GW Net', 'Target', 'Prob %', 'Status']
         st.dataframe(
             fallers,
             use_container_width=True,
             hide_index=True,
-            height=580,
+            height=600,
             column_config={
                 "Price": st.column_config.NumberColumn("Price", format="£%.1fm"),
                 "Own%": st.column_config.NumberColumn("Own%", format="%.1f%%"),
-                "Total In": st.column_config.NumberColumn("Total In", format="%d"),
-                "Total Out": st.column_config.NumberColumn("Total Out", format="%d"),
                 "GW Net": st.column_config.NumberColumn("GW Net", format="%+d"),
+                "Target": st.column_config.ProgressColumn("Target %", format="%.1f%%", min_value=0, max_value=110),
                 "Prob %": st.column_config.NumberColumn("Prob %", format="%d%%"),
             }
         )
+
 elif nav_choice == "🗓️ Fixtures":
     st.subheader(f"🗓️ Fixture Tracker (GW{next_gw} - GW{next_gw+4})")
     fdr_filter = st.selectbox("Filter & Sort Fixtures", ["🟢 All Teams (Easy → Hard)", "🟢 Easy Run Only (Avg FDR ≤ 2.8)", "🟡 Medium Run Only (Avg FDR 2.81 - 3.3)", "🔴 Hard Run Only (Avg FDR > 3.3)", "🔴 All Teams (Hard → Easy)"])
@@ -972,7 +882,7 @@ elif nav_choice == "🗓️ Fixtures":
         for gw in target_gws:
             m_list = upcoming[(upcoming['event'] == gw) & ((upcoming['team_h'] == tid) | (upcoming['team_a'] == tid))]
             if len(m_list) == 0:
-                row[f'GW{gw}'] = "BLANK [5]"
+                row[f'GW{gw}'] = "BLANK"
                 tot_fdr += 5
             else:
                 s = []
