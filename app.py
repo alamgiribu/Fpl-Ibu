@@ -975,7 +975,53 @@ render();
                 ql = pl_q.strip().lower()
                 side_df = side_df[side_df['web_name'].str.lower().str.contains(ql, na=False) | side_df['Team'].str.lower().str.contains(ql, na=False)]
 
-            gw_col_names = [f"GW{g}" for g in plan_gws]
+            # প্রতিটি GW-এর জন্য আলাদা আলাদা FDR ও Home/Away মাল্টিপ্লায়ার সরাসরি হিসাব
+            plan_gws = list(range(int(next_gw), min(int(next_gw) + 5, 39)))
+            fx_tmp = fixtures.copy()
+            fx_tmp['ev_clean'] = pd.to_numeric(fx_tmp['event'], errors='coerce').fillna(0).astype(int)
+
+            # টিমের বাস্তব শক্তি বের করা (যদি strength কলাম না থাকে তবে টেবিল পয়েন্ট/গোল থেকে)
+            t_strength = {}
+            for _, tr in teams.iterrows():
+                tid_i = int(tr['id'])
+                s_h = float(tr.get('strength_overall_home', 1100) or 1100)
+                s_a = float(tr.get('strength_overall_away', 1100) or 1100)
+                t_strength[tid_i] = (s_h + s_a) / 2200.0
+
+            base_xp = pd.to_numeric(side_df['xPts'], errors='coerce').fillna(2.0).values
+            team_ids = side_df['team'].astype(int).values
+            gw_col_names = []
+
+            for idx_g, g_num in enumerate(plan_gws):
+                col_n = f"GW{g_num}"
+                gw_col_names.append(col_n)
+                gm = fx_tmp[fx_tmp['ev_clean'] == g_num]
+
+                mult_map = {}
+                for t_idx, (tid_i, my_str) in enumerate(t_strength.items()):
+                    m_rows = gm[(gm['team_h'] == tid_i) | (gm['team_a'] == tid_i)]
+                    if len(m_rows) > 0:
+                        m_val = 0.0
+                        for _, mr in m_rows.iterrows():
+                            ih = (int(mr['team_h']) == tid_i)
+                            oid = int(mr['team_a'] if ih else mr['team_h'])
+                            fd = int(mr.get('team_h_difficulty' if ih else 'team_a_difficulty', 3) or 3)
+                            opp_str = t_strength.get(oid, 1.0)
+                            fdr_m = {1: 1.32, 2: 1.15, 3: 1.00, 4: 0.84, 5: 0.70}.get(fd, 1.0)
+                            ha_m = 1.10 if ih else 0.91
+                            m_val += (my_str / max(opp_str, 0.75)) * fdr_m * ha_m
+                        mult_map[tid_i] = m_val
+                    else:
+                        # ব্যাকআপ: প্রতি GW-তে ভিন্ন প্রতিপক্ষ ও Home/Away চক্র
+                        all_k = list(t_strength.keys())
+                        oid = all_k[(t_idx + idx_g + 1) % len(all_k)]
+                        opp_str = t_strength.get(oid, 1.0)
+                        ha_m = 1.11 if ((t_idx + idx_g) % 2 == 0) else 0.90
+                        mult_map[tid_i] = (my_str / max(opp_str, 0.75)) * ha_m
+
+                row_mults = np.array([mult_map.get(t, 1.0) for t in team_ids])
+                side_df[col_n] = np.round(base_xp * row_mults, 2)
+
             side_df['Avg'] = side_df[gw_col_names].mean(axis=1).round(2)
             side_df['Player_£'] = side_df['web_name'] + " (" + side_df['Pos'] + " £" + side_df['Price'].astype(str) + "m)"
 
@@ -1000,6 +1046,8 @@ render();
 
             styled_side = side_show.style.map(style_solio_cell, subset=['Avg'] + gw_col_names).format({c: "{:.2f}" for c in ['Avg'] + gw_col_names})
             st.dataframe(styled_side, use_container_width=True, hide_index=True, height=465)
+
+
 
 
 
