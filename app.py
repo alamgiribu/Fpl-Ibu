@@ -768,6 +768,69 @@ render();
                     "xPts": st.column_config.NumberColumn("xPts", format="%.2f"),
                 }
             )
+        st.markdown("<div style='background:#161922;border:1px solid #2e3446;border-radius:12px;padding:10px 14px;margin-top:10px;'><div style='font-size:14px;font-weight:900;color:#00ff87;'>⚡ FPL Review Style Squad & Bench Optimizer</div><div style='font-size:11px;color:#a0a8c0;'>Optimizes Starting XI, Captaincy & Bench Order (1→2→3) across 4 Risk Tolerance Modes</div></div>", unsafe_allow_html=True)
+
+        opt_c1, opt_c2 = st.columns([2.1, 0.9])
+        with opt_c1:
+            risk_mode = st.radio(
+                "Risk Variant",
+                ["🔒 Low Risk", "🛡️ Default", "⚡ Risk", "🔥 High Risk"],
+                horizontal=True,
+                label_visibility="collapsed",
+                key="opt_risk_variant"
+            )
+        with opt_c2:
+            run_opt_btn = st.button("🚀 Optimize XI & Bench", type="primary", use_container_width=True)
+
+        if run_opt_btn:
+            sq_df = df[df['id'].isin(st.session_state.squad_ids)].copy()
+
+            safety_bonus = (sq_df['xMins_Prob'] * 1.2) + (np.minimum(sq_df['Own_%'], 50.0) / 50.0 * 0.9) + (sq_df['xDefCon'] * 0.3)
+            upside_bonus = (sq_df['xG_90'] * 2.2) + (sq_df['xA_90'] * 1.5)
+            diff_bonus = np.maximum(0.0, (25.0 - sq_df['Own_%']) / 25.0) * 1.4
+
+            if "Low Risk" in risk_mode:
+                sq_df['Opt_Score'] = sq_df['xPts'] + (0.45 * safety_bonus) - (0.15 * diff_bonus)
+            elif "Default" in risk_mode:
+                sq_df['Opt_Score'] = sq_df['xPts']
+            elif "High Risk" in risk_mode:
+                sq_df['Opt_Score'] = sq_df['xPts'] + (0.75 * upside_bonus) + (0.75 * diff_bonus)
+            else:
+                sq_df['Opt_Score'] = sq_df['xPts'] + (0.35 * upside_bonus) + (0.30 * diff_bonus)
+
+            gkp_best = sq_df[sq_df['Pos'] == 'GKP'].sort_values(by='Opt_Score', ascending=False).head(1)
+            outfield = sq_df[sq_df['Pos'] != 'GKP'].copy()
+
+            best_xi_ids = []
+            best_total_score = -999.0
+            valid_formations = [(3, 4, 3), (3, 5, 2), (4, 3, 3), (4, 4, 2), (4, 5, 1), (5, 3, 2), (5, 4, 1)]
+
+            for d_n, m_n, f_n in valid_formations:
+                d_sub = outfield[outfield['Pos'] == 'DEF'].sort_values(by='Opt_Score', ascending=False).head(d_n)
+                m_sub = outfield[outfield['Pos'] == 'MID'].sort_values(by='Opt_Score', ascending=False).head(m_n)
+                f_sub = outfield[outfield['Pos'] == 'FWD'].sort_values(by='Opt_Score', ascending=False).head(f_n)
+                if len(d_sub) == d_n and len(m_sub) == m_n and len(f_sub) == f_n:
+                    cand = pd.concat([gkp_best, d_sub, m_sub, f_sub])
+                    sc = cand['Opt_Score'].sum() + cand['Opt_Score'].max()
+                    if sc > best_total_score:
+                        best_total_score = sc
+                        best_xi_ids = cand['id'].tolist()
+
+            bench_df = sq_df[~sq_df['id'].isin(best_xi_ids)].copy()
+            bench_gkp = bench_df[bench_df['Pos'] == 'GKP']['id'].tolist()
+            bench_out = bench_df[bench_df['Pos'] != 'GKP'].sort_values(by='Opt_Score', ascending=False)['id'].tolist()
+            opt_bench_ids = bench_gkp + bench_out
+
+            xi_sorted = sq_df[sq_df['id'].isin(best_xi_ids)].sort_values(by='Opt_Score', ascending=False)
+            opt_cap_id = int(xi_sorted.iloc[0]['id'])
+            opt_vc_id = int(xi_sorted.iloc[1]['id'])
+
+            st.session_state.starter_ids = [int(x) for x in best_xi_ids]
+            st.session_state.bench_ids = [int(x) for x in opt_bench_ids]
+            st.session_state.cap_id = opt_cap_id
+            st.session_state.vc_id = opt_vc_id
+            st.session_state.view_gw = next_gw
+            st.rerun()
 
     else:
         st.info("💡 Enter your **FPL Team ID** in the box above and click the green **Enter** button to load your live squad, rank & EO%!")
