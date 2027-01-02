@@ -379,12 +379,6 @@ def load_user_squad(clean_id):
             if entry_res.get('summary_overall_rank'):
                 overall_rank = entry_res.get('summary_overall_rank')
 
-
-            if is_gw_live and prev_rank > 0:
-                pts_diff = live_gw_pts - avg_gw_score
-                rank_factor = np.clip(pts_diff * 0.022, -0.65, 0.65)
-                est_live_rank = int(prev_rank * np.exp(-rank_factor))
-                overall_rank = max(1, min(est_live_rank, total_managers))
     except Exception:
         pass
     
