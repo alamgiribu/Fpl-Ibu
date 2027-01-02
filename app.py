@@ -859,37 +859,57 @@ render();
         p60 = np.clip((df['xMins_Prob'] - 0.16) / 0.82, 0.0, 0.95)
         defcon_pts = df['xDefCon'] * 0.40
 
+        # টিম আইডি ও নামের ম্যাপ তৈরি
+        team_id_to_name = dict(zip(teams['id'].astype(int), teams['short_name'].astype(str)))
+        team_name_to_id = dict(zip(teams['short_name'].astype(str), teams['id'].astype(int)))
+
+        fx_clean = fixtures.copy()
+        fx_clean['ev_num'] = pd.to_numeric(fx_clean['event'], errors='coerce').fillna(0).astype(int)
+        # যদি team_h সংখ্যা হয় তবে int, আর নাম হলে id তে রূপান্তর
+        if pd.api.types.is_numeric_dtype(fx_clean['team_h']):
+            fx_clean['h_id'] = fx_clean['team_h'].fillna(0).astype(int)
+            fx_clean['a_id'] = fx_clean['team_a'].fillna(0).astype(int)
+        else:
+            fx_clean['h_id'] = fx_clean['team_h'].map(team_name_to_id).fillna(0).astype(int)
+            fx_clean['a_id'] = fx_clean['team_a'].map(team_name_to_id).fillna(0).astype(int)
+
         gw_xpts_cols = {}
         for g_num in plan_gws:
-            gm_sub = fixtures[fixtures['ev_int'] == g_num]
+            gm_sub = fx_clean[fx_clean['ev_num'] == int(g_num)]
             txg_m, txgc_m, mcnt_m = {}, {}, {}
+
             for _, tm_row in teams.iterrows():
                 tid = int(tm_row['id'])
-                m_t = gm_sub[(gm_sub['team_h'] == tid) | (gm_sub['team_a'] == tid)]
+                m_t = gm_sub[(gm_sub['h_id'] == tid) | (gm_sub['a_id'] == tid)]
                 if len(m_t) == 0:
                     txg_m[tid], txgc_m[tid], mcnt_m[tid] = 0.0, 0.0, 0
                 else:
                     sg, sgc = 0.0, 0.0
                     for _, mr in m_t.iterrows():
-                        ih = (int(mr['team_h']) == tid)
-                        oid = int(mr['team_a'] if ih else mr['team_h'])
+                        ih = (int(mr['h_id']) == tid)
+                        oid = int(mr['a_id'] if ih else mr['h_id'])
+                        fdr = int(mr.get('team_h_difficulty' if ih else 'team_a_difficulty', 3) or 3)
+                        # FDR ও Home/Away অনুযায়ী স্পষ্ট এবং বাস্তবসম্মত পার্থক্য
+                        fdr_att_mult = {1: 1.42, 2: 1.22, 3: 1.00, 4: 0.78, 5: 0.60}.get(fdr, 1.0)
+                        fdr_def_mult = {1: 0.62, 2: 0.80, 3: 1.00, 4: 1.25, 5: 1.50}.get(fdr, 1.0)
                         ha_a = 1.15 if ih else 0.86
                         ha_d = 0.85 if ih else 1.16
-                        sg += 1.45 * team_att_map.get(tid, 1.0) * (team_def_map.get(oid, 1.0) ** 1.35) * ha_a
-                        sgc += 1.45 * (team_att_map.get(oid, 1.0) ** 1.35) * team_def_map.get(tid, 1.0) * ha_d
+
+                        sg += 1.45 * team_att_map.get(tid, 1.0) * (team_def_map.get(oid, 1.0) ** 1.2) * fdr_att_mult * ha_a
+                        sgc += 1.45 * (team_att_map.get(oid, 1.0) ** 1.2) * team_def_map.get(tid, 1.0) * fdr_def_mult * ha_d
                     txg_m[tid], txgc_m[tid], mcnt_m[tid] = sg, sgc, len(m_t)
 
-            t_xg = df['team'].map(txg_m).fillna(1.35)
-            t_xgc = df['team'].map(txgc_m).fillna(1.35)
-            m_c = df['team'].map(mcnt_m).fillna(1)
+            t_xg = df['team'].astype(int).map(txg_m).fillna(1.45)
+            t_xgc = df['team'].astype(int).map(txgc_m).fillna(1.45)
+            m_c = df['team'].astype(int).map(mcnt_m).fillna(1)
 
             cs_pr = np.where(m_c == 0, 0.0, np.exp(-t_xgc))
             gc_pen = np.where(df['Pos'].isin(['GKP', 'DEF']), np.maximum(0.0, (t_xgc - 0.85) * 0.45), 0.0)
-            t_scale = np.clip(t_xg / (1.45 * np.maximum(m_c, 1)), 0.50, 1.60)
+            t_scale = np.clip(t_xg / (1.45 * np.maximum(m_c, 1)), 0.45, 1.75)
 
             p_g = ((hist_xg90 * t_scale) + pen_boost) * m_c
             p_a = ((hist_xa90 * t_scale) + set_boost) * m_c
-            bps_p = np.clip((p_g * 1.15) + (p_a * 0.80) + (cs_pr * np.where(df['Pos'].isin(['GKP', 'DEF']), 0.65, 0.15)), 0.0, 1.30)
+            bps_p = np.clip((p_g * 1.15) + (p_a * 0.80) + (cs_pr * np.where(df['Pos'].isin(['GKP', 'DEF']), 0.65, 0.15)), 0.0, 1.35)
             gk_p = np.where(df['Pos'] == 'GKP', np.clip(t_xgc * 0.50, 0.25, 1.05), 0.0)
 
             val = (
@@ -906,6 +926,7 @@ render();
 
         for col_k, col_v in gw_xpts_cols.items():
             df[col_k] = col_v
+
 
         if f"GW{int(active_plan_gw)}" in df.columns:
             df['xPts'] = df[f"GW{int(active_plan_gw)}"]
