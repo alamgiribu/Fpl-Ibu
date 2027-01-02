@@ -848,26 +848,58 @@ elif nav_choice == "🔴 Live Score":
                     return None
 
             @st.cache_data(ttl=30)
-            def get_gw_live_stats(gw_num):
+            def fetch_official_tactical_lineup(h_short, a_short, kickoff_str):
                 try:
-                    r = requests.get(f"{FPL_API}event/{gw_num}/live/", headers={"User-Agent": "Mozilla/5.0"}, timeout=10).json()
-                    res = {}
-                    for el in r.get('elements', []):
-                        s = el.get('stats', {})
-                        res[el['id']] = {
-                            'pts': s.get('total_points', 0),
-                            'mins': s.get('minutes', 0),
-                            'goals': s.get('goals_scored', 0),
-                            'assists': s.get('assists', 0),
-                            'yc': s.get('yellow_cards', 0),
-                            'rc': s.get('red_cards', 0),
-                            'bonus': s.get('bonus', 0)
-                        }
-                    return res
+                    dt_part = kickoff_str[:10].replace("-", "")
+                    if not dt_part or len(dt_part) != 8:
+                        return None
+                    sb_url = f"https://espn.com{dt_part}"
+                    sb_res = requests.get(sb_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8).json()
+                    event_id = None
+                    for ev in sb_res.get('events', []):
+                        comps = ev.get('competitions', [{}])[0].get('competitors', [])
+                        abbrs = [c.get('team', {}).get('abbreviation', '').upper() for c in comps]
+                        names = [c.get('team', {}).get('shortDisplayName', '').upper() for c in comps]
+                        all_tags = abbrs + names
+                        h_ok = any(h_short[:3].upper() in tag or tag[:3] == h_short[:3].upper() for tag in all_tags)
+                        a_ok = any(a_short[:3].upper() in tag or tag[:3] == a_short[:3].upper() for tag in all_tags)
+                        if h_ok and a_ok:
+                            event_id = ev.get('id')
+                            break
+                    if not event_id:
+                        return None
+                    sum_url = f"https://espn.com{event_id}"
+                    sum_res = requests.get(sum_url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8).json()
+                    rosters = sum_res.get('rosters', [])
+                    if len(rosters) < 2:
+                        return None
+                    parsed = {}
+                    for r_team in rosters:
+                        side = r_team.get('homeAway', 'home')
+                        form_str = r_team.get('formation', '')
+                        starters, subs = [], []
+                        for p_entry in r_team.get('roster', []):
+                            ath = p_entry.get('athlete', {})
+                            p_obj = {
+                                'name': ath.get('shortName', ath.get('displayName', '')),
+                                'full': ath.get('displayName', ''),
+                                'jersey': p_entry.get('jersey', ''),
+                                'place': int(p_entry.get('formationPlace', 99) or 99),
+                                'subbed_in': bool(p_entry.get('subbedIn', False)),
+                                'subbed_out': bool(p_entry.get('subbedOut', False))
+                            }
+                            if p_entry.get('starter'):
+                                starters.append(p_obj)
+                            else:
+                                subs.append(p_obj)
+                        starters.sort(key=lambda x: x['place'])
+                        parsed[side] = {'formation': form_str, 'starters': starters, 'subs': subs}
+                    return parsed
                 except Exception:
-                    return {}
+                    return None
 
             official_data = fetch_official_tactical_lineup(h_team, a_team, ko_iso)
+
 
             # ম্যাচ শুরু না হলে এবং অফিশিয়াল লাইনআপ না এলে কোনো ডেটা দেখাবে না
             if not started and (not official_data or len(official_data.get('home', {}).get('starters', [])) < 11):
