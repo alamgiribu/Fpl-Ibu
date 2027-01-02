@@ -203,27 +203,24 @@ played_gws = max(curr_gw, 1)
 df['90s'] = np.where(df['minutes'] >= 90, df['minutes'] / 90.0, 1.0)
 min_share = np.clip(df['minutes'] / (played_gws * 90.0), 0.0, 1.0)
 
-# ১. FPL Review স্টাইল Projected Minutes (xMins) ও 60+ মিনিট খেলার সম্ভাবনা
 df['xMins_Prob'] = np.where(
     df['status'].isin(['i', 's', 'u', 'n']), 0.0,
     np.where(
-        df['status'] == 'd', 0.50 * np.clip(min_share * 1.25, 0.2, 0.92),
-        np.where(df['minutes'] < 90, 0.12, np.clip(min_share * 1.24, 0.40, 0.97))
+        df['status'] == 'd', 0.48 * np.clip(min_share * 1.20, 0.2, 0.90),
+        np.where(df['minutes'] < 90, 0.10, np.clip(min_share * 1.18, 0.35, 0.95))
     )
 )
-prob_60_plus = np.clip((df['xMins_Prob'] - 0.15) / 0.80, 0.0, 0.96)
+prob_60_plus = np.clip((df['xMins_Prob'] - 0.18) / 0.80, 0.0, 0.94)
 app_pts = (1.0 * df['xMins_Prob']) + (1.0 * prob_60_plus)
 
-# ২. Per-90 xG, xA ও পেনাল্টি টেকার বুস্ট (penalties_order == 1)
 df['xG_90'] = np.where(df['minutes'] >= 45, df['expected_goals'] / df['90s'], 0.0).round(2)
 df['xA_90'] = np.where(df['minutes'] >= 45, df['expected_assists'] / df['90s'], 0.0).round(2)
-smooth_xg90 = df['expected_goals'] / (df['90s'] + 1.2)
-smooth_xa90 = df['expected_assists'] / (df['90s'] + 1.2)
+smooth_xg90 = df['expected_goals'] / (df['90s'] + 1.6)
+smooth_xa90 = df['expected_assists'] / (df['90s'] + 1.6)
 
 pen_order = pd.to_numeric(df.get('penalties_order', 99), errors='coerce').fillna(99)
-pen_xg_boost = np.where(pen_order == 1, 0.16, np.where(pen_order == 2, 0.04, 0.0))
+pen_xg_boost = np.where(pen_order == 1, 0.10, np.where(pen_order == 2, 0.02, 0.0))
 
-# ৩. ক্লিন শিট (CS%) ও DefCon পয়েন্ট
 df['xGC_90'] = np.where(df['minutes'] >= 90, df['expected_goals_conceded'] / df['90s'], 1.45).round(2)
 df['CS_%'] = (np.exp(-df['xGC_90']) * 100).round(1)
 df['DefCon_90'] = np.where(
@@ -235,8 +232,8 @@ df['DefCon_90'] = np.where(
     )
 ).round(1)
 df['xDefCon'] = np.where(
-    df['Pos'] == 'DEF', np.minimum(df['DefCon_90'] / 10.0, 1.0) * 1.6,
-    np.where(df['Pos'].isin(['MID', 'FWD']), np.minimum(df['DefCon_90'] / 12.0, 1.0) * 1.4, 0.0)
+    df['Pos'] == 'DEF', np.minimum(df['DefCon_90'] / 10.0, 1.0) * 1.5,
+    np.where(df['Pos'].isin(['MID', 'FWD']), np.minimum(df['DefCon_90'] / 12.0, 1.0) * 1.3, 0.0)
 ).round(2)
 
 teams['att_str'] = (teams['strength_attack_home'] + teams['strength_attack_away']) / 2.0
@@ -259,8 +256,8 @@ for _, t in teams.iterrows():
             is_h = (m['team_h'] == tid)
             opp_id = m['team_a'] if is_h else m['team_h']
             fdr = int(m['team_h_difficulty'] if is_h else m['team_a_difficulty'])
-            tot_att_m += (1.12 if is_h else 0.90) / (max(team_def_map.get(opp_id, 1.0), 0.72) ** 1.15)
-            tot_cs_m += (1.14 if is_h else 0.88) / (max(team_att_map.get(opp_id, 1.0), 0.72) ** 1.15)
+            tot_att_m += (1.06 if is_h else 0.94) / max(team_def_map.get(opp_id, 1.0), 0.78)
+            tot_cs_m += (1.08 if is_h else 0.92) / (max(team_att_map.get(opp_id, 1.0), 0.78))
             opps.append(f"{team_map[opp_id]}({'H' if is_h else 'A'})")
             fdrs.append(fdr)
         target_gw_opp[tid] = "/".join(opps)
@@ -286,26 +283,57 @@ df['Att_Mult'] = df['team'].map(att_mult_map).fillna(1.0)
 df['CS_Mult'] = df['team'].map(cs_mult_map).fillna(1.0)
 df['Match_Cnt'] = df['team'].map(match_cnt_map).fillna(1)
 
+# ১. FPL Solio Public Projections Feed থেকে xPts আনার চেষ্টা
+@st.cache_data(ttl=600)
+def fetch_solio_xpts(gw_num):
+    solio_urls = [
+        f"https://githubusercontent.com",
+        f"https://githubusercontent.com",
+        f"https://solioanalytics.com{gw_num}"
+    ]
+    for u in solio_urls:
+        try:
+            if u.endswith(".csv"):
+                sdf = pd.read_csv(u)
+                col_gw = f"{gw_num}_Pts"
+                if 'ID' in sdf.columns and col_gw in sdf.columns:
+                    return dict(zip(sdf['ID'].astype(int), pd.to_numeric(sdf[col_gw], errors='coerce').fillna(0.0)))
+            else:
+                r = requests.get(u, headers={"User-Agent": "Mozilla/5.0"}, timeout=6)
+                if r.status_code == 200:
+                    j = r.json()
+                    if isinstance(j, list) and len(j) > 50:
+                        return {int(x['id']): float(x.get('xPts', x.get('ep', 0))) for x in j if 'id' in x}
+        except Exception:
+            continue
+    return {}
+
+solio_map = fetch_solio_xpts(active_plan_gw)
+
+# ২. Calibrated Solio/Review Style xPts Model (বাস্তবসম্মত ৩.৫–৬.৮ রেঞ্জ)
 goal_pts = df['Pos'].map({'GKP': 6, 'DEF': 6, 'MID': 5, 'FWD': 4})
 cs_pts = df['Pos'].map({'GKP': 4, 'DEF': 4, 'MID': 1, 'FWD': 0})
-save_pts = np.where(df['Pos'] == 'GKP', 0.85, 0.0)
-adj_cs_prob = np.clip((df['CS_%'] / 100.0) * df['CS_Mult'], 0.04, 0.65)
+save_pts = np.where(df['Pos'] == 'GKP', 0.65, 0.0)
+adj_cs_prob = np.clip((df['CS_%'] / 100.0) * df['CS_Mult'], 0.04, 0.52)
 
 eff_xg = (smooth_xg90 + pen_xg_boost) * df['Att_Mult']
 eff_xa = smooth_xa90 * df['Att_Mult']
-exp_bonus = np.clip((eff_xg * 1.65) + (eff_xa * 1.25) + (adj_cs_prob * 0.65), 0.0, 1.55)
+exp_bonus = np.clip((eff_xg * 1.15) + (eff_xa * 0.85) + (adj_cs_prob * 0.45), 0.0, 1.05)
 
-raw_xpts = (
+calc_xpts = (
     (app_pts * df['Match_Cnt']) +
     (eff_xg * goal_pts * df['xMins_Prob']) +
     (eff_xa * 3.0 * df['xMins_Prob']) +
     (adj_cs_prob * cs_pts * prob_60_plus * df['Match_Cnt']) +
     (save_pts * prob_60_plus * df['Match_Cnt']) +
     (exp_bonus * prob_60_plus * df['Match_Cnt']) +
-    (df['xDefCon'] * 0.55 * prob_60_plus * df['Match_Cnt'])
-)
-form_anchor = (df['PPG'] * 0.55 + df['Form'] * 0.45) * df['xMins_Prob'] * df['Match_Cnt']
-df['xPts'] = np.where(df['Match_Cnt'] == 0, 0.0, (0.82 * raw_xpts + 0.18 * form_anchor)).round(2)
+    (df['xDefCon'] * 0.35 * prob_60_plus * df['Match_Cnt'])
+) * 0.86
+
+calc_xpts = np.where(df['Match_Cnt'] == 0, 0.0, calc_xpts).round(2)
+solio_vals = df['id'].map(solio_map)
+df['xPts'] = np.where(solio_vals.notna() & (solio_vals > 0), solio_vals, calc_xpts).round(2)
+
 
 
 def apply_transfer_cost(num_transfers):
